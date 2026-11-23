@@ -1,0 +1,153 @@
+%! Author = Roy
+%! Date = 11/19/2026
+
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks=true, linkcolor=blue]{hyperref}
+
+\definecolor{accent}{RGB}{30, 64, 175}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\begin{document}
+
+\begin{center}
+    {\Large \textbf{\color{accent} Deep Learning --- Homework 1 Solutions}} \\[0.4em]
+    {\normalsize Winter 2026--2027}
+\end{center}
+\vspace{0.5em}
+\hrule
+\vspace{1em}
+
+\section*{Question 1}
+
+It is given that
+\[
+f(x) = v_1 \phi(w_1 x + b_1) + v_2 \phi(w_2 x + b_2), \qquad L = \frac{1}{2}\big(f(x) - y\big)^2.
+\]
+Let us define the intermediate variables for $i \in \{1, 2\}$:
+\[
+a_i = w_i x + b_i, \qquad z_i = \phi(a_i), \qquad \hat{y} = f(x) = \sum_{j=1}^{2} v_j z_j,
+\]
+so that the loss is written as
+\[
+L = \frac{1}{2}(\hat{y} - y)^2.
+\]
+
+\subsection*{(a) Gradient Derivations}
+Using the chain rule, we write the partial derivatives with respect to $v_i$, $w_i$, and $b_i$ as:
+\begin{align*}
+\frac{\partial L}{\partial v_i} &= \frac{\partial L}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial v_i}, \\
+\frac{\partial L}{\partial w_i} &= \frac{\partial L}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial z_i} \cdot \frac{\partial z_i}{\partial a_i} \cdot \frac{\partial a_i}{\partial w_i}, \\
+\frac{\partial L}{\partial b_i} &= \frac{\partial L}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial z_i} \cdot \frac{\partial z_i}{\partial a_i} \cdot \frac{\partial a_i}{\partial b_i}.
+\end{align*}
+
+Computing each individual partial derivative:
+\begin{align*}
+\frac{\partial L}{\partial \hat{y}} &= \frac{\partial}{\partial \hat{y}} \left( \frac{1}{2}(\hat{y} - y)^2 \right) = \hat{y} - y, \\
+\frac{\partial \hat{y}}{\partial v_i} &= \frac{\partial}{\partial v_i} \left( \sum_{j=1}^{2} v_j z_j \right) = z_i, \\
+\frac{\partial \hat{y}}{\partial z_i} &= \frac{\partial}{\partial z_i} \left( \sum_{j=1}^{2} v_j z_j \right) = v_i, \\
+\frac{\partial z_i}{\partial a_i} &= \frac{\partial \phi(a_i)}{\partial a_i} = \phi'(a_i), \\
+\frac{\partial a_i}{\partial w_i} &= \frac{\partial (w_i x + b_i)}{\partial w_i} = x, \\
+\frac{\partial a_i}{\partial b_i} &= \frac{\partial (w_i x + b_i)}{\partial b_i} = 1.
+\end{align*}
+
+Substituting these components back into the chain rule expressions gives the final gradients for $i \in \{1, 2\}$:
+\begin{align*}
+\frac{\partial L}{\partial v_i} &= (\hat{y} - y) z_i = \big(f(x) - y\big)\phi(w_i x + b_i), \\
+\frac{\partial L}{\partial w_i} &= (\hat{y} - y) v_i \phi'(a_i) x = \big(f(x) - y\big) v_i \phi'(w_i x + b_i) x, \\
+\frac{\partial L}{\partial b_i} &= (\hat{y} - y) v_i \phi'(a_i) = \big(f(x) - y\big) v_i \phi'(w_i x + b_i).
+\end{align*}
+
+\subsection*{(b) Identical Parameter Initialization}
+Suppose the two neurons are initialized identically such that $v_1 = v_2$, $w_1 = w_2$, and $b_1 = b_2$. For any input $x$, the pre-activations, activations, and activation derivatives are equal:
+\[
+a_1 = w_1 x + b_1 = w_2 x + b_2 = a_2 \implies z_1 = \phi(a_1) = \phi(a_2) = z_2 \quad \text{and} \quad \phi'(a_1) = \phi'(a_2).
+\]
+Since $v_1 = v_2$ as well, substituting these equalities into the gradient expressions from part (a) yields:
+\[
+\frac{\partial L}{\partial v_1} = \frac{\partial L}{\partial v_2}, \qquad \frac{\partial L}{\partial w_1} = \frac{\partial L}{\partial w_2}, \qquad \frac{\partial L}{\partial b_1} = \frac{\partial L}{\partial b_2}.
+\]
+Thus, the corresponding gradients are equal.
+
+When training with gradient descent using the same learning rate $\eta$ across all parameters, the first update gives:
+\[
+v_1 \leftarrow v_1 - \eta \frac{\partial L}{\partial v_1}, \qquad v_2 \leftarrow v_2 - \eta \frac{\partial L}{\partial v_2}.
+\]
+Since both the initial parameters and their gradients are equal, their updates are identical, so $v_1 = v_2$ holds after the update. The exact same argument applies to $w_1, w_2$ and $b_1, b_2$ because the learning rate between corresponding parameters is the same. Because the parameters remain equal after one update, the same condition holds at the next step and, by induction, across all subsequent iterations throughout training.
+
+\subsection*{(c) Zero Initialization with $\tanh$ Activation}
+Let $\phi(z) = \tanh(z)$, and suppose $v_1 = v_2 = 0$, $w_1 = w_2 = 0$, and $b_1 = b_2 = 0$. Since $\tanh(0) = 0$ and $\phi'(0) = 1 - \tanh^2(0) = 1$, evaluating the gradients for any training example $(x, y)$ gives:
+\begin{align*}
+\frac{\partial L}{\partial v_i} &= (\hat{y} - y) z_i = (\hat{y} - y)\tanh(w_i x + b_i) = (\hat{y} - y)\tanh(0) = 0, \\
+\frac{\partial L}{\partial w_i} &= (\hat{y} - y) v_i \phi'(a_i) x = (\hat{y} - y) \cdot 0 \cdot \big(1 - \tanh^2(0)\big) x = 0, \\
+\frac{\partial L}{\partial b_i} &= (\hat{y} - y) v_i \phi'(a_i) = (\hat{y} - y) \cdot 0 \cdot \big(1 - \tanh^2(0)\big) = 0.
+\end{align*}
+All gradients are identically zero regardless of $(x, y)$. Consequently, when training with gradient descent, there will be no updates to the weight or bias values, and all parameters will remain stuck at zero forever.
+
+\subsection*{(d) Limitations of Identical Initialization and Role of Random Initialization}
+As shown in part (b), when hidden neurons are initialized identically, their parameters and outputs remain identical for every input throughout training. As a result, the two neurons are redundant: both compute the exact same function, reducing the effective representational capacity of the two-neuron hidden layer to that of a single neuron.
+
+When initialized randomly, symmetry is broken: each neuron starts with distinct parameters, follows a different optimization path during gradient descent, and can specialize to learn distinct features, enabling the network to reach a lower loss and a better minimum.
+
+\vspace{1em}
+\section*{Question 2}
+
+We are given $m_i \sim \text{Bernoulli}(1 - p)$ with $0 \le p < 1$, and
+\[
+\tilde{h}_i = \frac{m_i h_i}{1 - p}, \qquad \tilde{y} = \sum_{i=1}^{d} w_i \tilde{h}_i + b, \qquad L = \frac{1}{2}(\tilde{y} - y)^2.
+\]
+
+\subsection*{(a) Expectation and Variance of $\tilde{h}_i$}
+For a fixed training example, $h_i$ is deterministic. Taking the expectation over the dropout mask $m_i$ (where $\mathbb{E}[m_i] = 1 - p$):
+\[
+\mathbb{E}[\tilde{h}_i] = \mathbb{E}\left[ \frac{m_i h_i}{1 - p} \right] = \frac{h_i}{1 - p} \mathbb{E}[m_i] = \frac{h_i}{1 - p}(1 - p) = h_i.
+\]
+
+Next, to compute $\text{Var}(\tilde{h}_i) = \mathbb{E}[\tilde{h}_i^2] - \big(\mathbb{E}[\tilde{h}_i]\big)^2$, we first evaluate $\mathbb{E}[m_i^2]$:
+\[
+\mathbb{E}[m_i^2] = \Pr(m_i = 1) \cdot 1^2 + \Pr(m_i = 0) \cdot 0^2 = \Pr(m_i = 1) + 0 = \mathbb{E}[m_i] = 1 - p.
+\]
+Substituting this into the variance definition gives:
+\begin{align*}
+\text{Var}(\tilde{h}_i) &= \mathbb{E}\left[ \left(\frac{m_i h_i}{1 - p}\right)^2 \right] - h_i^2 \\
+&= \frac{h_i^2}{(1 - p)^2} \mathbb{E}[m_i^2] - h_i^2 \\
+&= \frac{h_i^2}{(1 - p)^2}(1 - p) - h_i^2 \\
+&= h_i^2 \left( \frac{1}{1 - p} - 1 \right) = h_i^2 \left( \frac{1 - (1 - p)}{1 - p} \right) = \frac{p}{1 - p} h_i^2.
+\end{align*}
+
+\subsection*{(b) Expectation and Variance of $\tilde{y}$}
+By linearity of expectation and the fact that $w_i$ and $b$ are fixed constants:
+\[
+\mathbb{E}[\tilde{y}] = \mathbb{E}\left[ \sum_{i=1}^{d} w_i \tilde{h}_i + b \right] = \sum_{i=1}^{d} \mathbb{E}[w_i \tilde{h}_i] + \mathbb{E}[b] = \sum_{i=1}^{d} w_i \mathbb{E}[\tilde{h}_i] + b = \sum_{i=1}^{d} w_i h_i + b.
+\]
+
+Because the dropout masks $m_1, \dots, m_d$ are mutually independent, the random variables $\tilde{h}_1, \dots, \tilde{h}_d$ are also independent. Since $w_i$ and $b$ are fixed constants ($\text{Var}(b) = 0$):
+\begin{align*}
+\text{Var}(\tilde{y}) &= \text{Var}\left( \sum_{i=1}^{d} w_i \tilde{h}_i + b \right) \\
+&= \sum_{i=1}^{d} \text{Var}(w_i \tilde{h}_i) + \text{Var}(b) \\
+&= \sum_{i=1}^{d} w_i^2 \text{Var}(\tilde{h}_i) + 0 \\
+&= \sum_{i=1}^{d} w_i^2 h_i^2 \left(\frac{p}{1 - p}\right) = \frac{p}{1 - p} \sum_{i=1}^{d} w_i^2 h_i^2.
+\end{align*}
+
+\subsection*{(c) Expected Loss and Regularization Effect}
+Using the identity $\mathbb{E}[(X - a)^2] = (\mathbb{E}[X] - a)^2 + \text{Var}(X)$ with $X = \tilde{y}$ and $a = y$:
+\begin{align*}
+\mathbb{E}[L] &= \mathbb{E}\left[ \frac{1}{2}(\tilde{y} - y)^2 \right] = \frac{1}{2} \mathbb{E}\big[(\tilde{y} - y)^2\big] \\
+&= \frac{1}{2}\Big[ \big(\mathbb{E}[\tilde{y}] - y\big)^2 + \text{Var}(\tilde{y}) \Big] \\
+&= \frac{1}{2}\left[ \left(\sum_{i=1}^{d} w_i h_i + b - y\right)^2 + \frac{p}{1 - p} \sum_{i=1}^{d} w_i^2 h_i^2 \right] \\
+&= \frac{1}{2}\left(\sum_{i=1}^{d} w_i h_i + b - y\right)^2 + \frac{p}{2(1 - p)} \sum_{i=1}^{d} w_i^2 h_i^2.
+\end{align*}
+
+\textbf{Regularization explanation:} Since $0 \le p < 1$, the second term $\frac{p}{2(1-p)} \sum_{i=1}^{d} w_i^2 h_i^2$ is non-negative and increases the expected value of the loss function. Consequently, it acts as a regularizer by penalizing solutions in which the weights $w_i$ and hidden activations $h_i$ take on large magnitudes.
+
+\subsection*{(d) Comparison with $L_2$ Regularization and Evaluation Behavior}
+\textbf{Comparison with standard $L_2$ regularization:} The main difference between the dropout penalty term and standard $L_2$ regularization ($\frac{\lambda}{2} \sum_{i=1}^{d} w_i^2$) is the inclusion of the squared hidden activations $h_i^2$. Rather than penalizing the weights $w_i$ uniformly on their own, the dropout penalty minimizes a sum of products $w_i^2 h_i^2$, making the regularization data-dependent and scaling the weight penalty by the magnitude of the corresponding hidden features.
+
+\textbf{Why dropout is disabled during evaluation:} Dropout is disabled at test/evaluation time so that the model utilizes the full capacity of the network and all learned features without randomly dropping units, ensuring consistent and deterministic predictions whose output matches the expected training activation $\mathbb{E}[\tilde{y}] = \sum_{i=1}^{d} w_i h_i + b$.
+
+\end{document}
