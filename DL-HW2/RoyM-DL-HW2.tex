@@ -10,162 +10,144 @@
 \date{}
 
 \begin{document}
-\maketitle
+    \maketitle
 
-\section*{Question 3}
 
-\subsection*{(a) Translation Invariance and Equivariance}
-\begin{itemize}
-    \item \textbf{Classification Network ($f_{\text{cls}}$):} We want the classification network to be \textbf{translation invariant}, meaning that shifting the input image without cropping the digit does not change the predicted class scores:
+    \section*{Question 3}
+
+    \subsection*{(a)}
+    \begin{itemize}
+        \item For the classification network $f_{\text{cls}}$, we want it to be \textbf{translation invariant}: shifting the digit in the image (without cutting it off) should not change the predicted class scores,
+        \[
+            f_{\text{cls}}(Tx) = f_{\text{cls}}(x).
+        \]
+        \item For the semantic segmentation network $f_{\text{seg}}$, we want it to be \textbf{translation equivariant}: shifting the input image should shift the output pixel mask in the exact same way,
+        \[
+            f_{\text{seg}}(Tx) = T\bigl(f_{\text{seg}}(x)\bigr).
+        \]
+    \end{itemize}
+
+    \subsection*{(b)}
+    We have $F(x) \in \mathbb{R}^{C \times H \times W}$ with $F(Tx) = T(F(x))$, where $T$ just permutes the spatial positions. That means there is a permutation $\pi$ of the spatial grid $\{1,\dots,H\} \times \{1,\dots,W\}$ such that for every channel $c \in \{1,\dots,C\}$:
     \[
-        f_{\text{cls}}(Tx) = f_{\text{cls}}(x).
+        [T(F(x))]_{c,i,j} = F(x)_{c,\pi(i,j)}.
     \]
-    \item \textbf{Semantic Segmentation Network ($f_{\text{seg}}$):} We want the segmentation network to be \textbf{translation equivariant}, meaning that shifting the input image shifts the predicted pixel mask in the exact same way:
+    Applying Global Average Pooling $G$ to $F(Tx)$ for channel $c$ gives:
+    \begin{align*}
+        G(F(Tx))_c &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [F(Tx)]_{c,i,j} \\
+        &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [T(F(x))]_{c,i,j} \\
+        &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)}.
+    \end{align*}
+    Because $\pi$ simply reorders all spatial indices $\{1,\dots,H\} \times \{1,\dots,W\}$, the double sum adds up the exact same $HW$ values, just in a different order. Since addition does not depend on order:
     \[
-        f_{\text{seg}}(Tx) = T\bigl(f_{\text{seg}}(x)\bigr).
+        \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)} = \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,i,j} = G(F(x))_c.
     \]
-\end{itemize}
+    This holds for every channel $c$, so $G(F(Tx)) = G(F(x))$.
 
-\subsection*{(b) Global Average Pooling and Translation Invariance}
-Given $F(x) \in \mathbb{R}^{C \times H \times W}$ satisfying $F(Tx) = T(F(x))$, where $T$ acts as a permutation of spatial positions, there exists a bijection (permutation) $\pi$ on the set of spatial coordinates $\{1,\dots,H\} \times \{1,\dots,W\}$ such that for every channel $c \in \{1,\dots,C\}$:
-\[
-    [T(F(x))]_{c,i,j} = F(x)_{c,\pi(i,j)}.
-\]
-Applying Global Average Pooling $G$ to $F(Tx)$ for channel $c$:
-\begin{align*}
-    G(F(Tx))_c &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [F(Tx)]_{c,i,j} \\
-               &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [T(F(x))]_{c,i,j} \\
-               &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)}.
-\end{align*}
-Since $\pi$ is a permutation over all spatial indices $\{1,\dots,H\} \times \{1,\dots,W\}$, the double sum traverses the exact same $HW$ elements in a different order. By commutativity of addition:
-\[
-    \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)} = \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,i,j} = G(F(x))_c.
-\]
-Since this holds for all channels $c$, it follows that $G(F(Tx)) = G(F(x))$.
-
-\medskip
-\noindent \textbf{Implications for a classifier and relation to Figure 1:}
-\begin{itemize}
-    \item \textbf{Classifier behavior:} Let $h$ denote a classifier operating solely on the globally pooled representation $G(F(x))$, so that $f_{\text{cls}}(x) = h(G(F(x)))$. Then:
+    \medskip
+    If a classifier $h$ takes only the pooled vector $G(F(x))$ as input, i.e., $f_{\text{cls}}(x) = h(G(F(x)))$, then:
     \[
         f_{\text{cls}}(Tx) = h(G(F(Tx))) = h(G(F(x))) = f_{\text{cls}}(x).
     \]
-    Thus, the overall classifier is \textbf{translation invariant} (under periodic boundary conditions and equivariant feature extraction).
-    \item \textbf{Relation to Figure 1:} The three images in Figure 1 are spatially shifted versions of the same digit. Under an equivariant convolutional feature extractor followed by global average pooling, all three images produce the exact same pooled feature vector and therefore receive identical classification scores.
-\end{itemize}
+    So the whole classifier is \textbf{translation invariant} (assuming equivariant feature maps and periodic boundaries). In Figure 1, the three images are just shifted copies of the same digit, so with an equivariant feature extractor followed by global average pooling, all three produce the exact same pooled feature vector and therefore get identical classification scores.
 
-\subsection*{(c) Effect of Strided Max Pooling}
-Given $x = [1, 1, 0, 0]$ and a 1D max-pooling operator $P$ with kernel size $2$, stride $2$, and no padding:
-\begin{enumerate}[label=(\roman*)]
-    \item \textbf{Computing $P(x)$ and $P(T_1 x)$:}
+    \subsection*{(c)}
+    Given $x = [1, 1, 0, 0]$ and a 1D max-pooling layer $P$ with kernel size $2$, stride $2$, and no padding:
+    \begin{enumerate}[label=(\roman*)]
+    \item For $x = [1, 1, 0, 0]$ and $T_1 x = [0, 1, 1, 0]$:
     \begin{align*}
         P(x) &= [\max(1, 1),\, \max(0, 0)] = [1, 0], \\
-        T_1 x &= [0, 1, 1, 0] \implies P(T_1 x) = [\max(0, 1),\, \max(1, 0)] = [1, 1].
+        P(T_1 x) &= [\max(0, 1),\, \max(1, 0)] = [1, 1].
     \end{align*}
-    Note that $T_1(P(x)) = T_1([1, 0]) = [0, 1] \neq [1, 1] = P(T_1 x)$, so exact equivariance does not hold for a 1-pixel shift.
+    Notice that $T_1(P(x)) = T_1([1, 0]) = [0, 1] \neq [1, 1] = P(T_1 x)$, so a 1-pixel shift breaks exact equivariance.
 
-    \item \textbf{Computing $P(T_2 x)$ and comparing with $T_1(P(x))$:}
+    \item For $T_2 x = [0, 0, 1, 1]$:
     \[
-        T_2 x = [0, 0, 1, 1] \implies P(T_2 x) = [\max(0, 0),\, \max(1, 1)] = [0, 1].
+        P(T_2 x) = [\max(0, 0),\, \max(1, 1)] = [0, 1].
     \]
-    Comparing with a circular shift of $P(x)$ by one position to the right:
+    Shifting $P(x)$ circularly by one position to the right gives:
     \[
         T_1(P(x)) = T_1([1, 0]) = [0, 1].
     \]
-    Thus, $P(T_2 x) = T_1(P(x))$.
+    So $P(T_2 x) = T_1(P(x))$.
 
-    \item \textbf{Explanation and implication for Figure 1:}
+    \item Max-pooling with stride $S=2$ splits the input into non-overlapping windows of size $2$. Shifting by $k=1$ (not a multiple of the stride) pushes values across window boundaries, changing which elements get grouped together and breaking exact equivariance. When the shift is a multiple of the stride ($k = 2m$), the elements inside each window stay paired together and simply move as whole blocks to neighboring windows, so equivariance still holds at the downsampled scale ($P(T_2 x) = T_1(P(x))$).
+
+    Because of this, a CNN with strided pooling will \textbf{not necessarily} give the exact same scores for the three shifted digits in Figure 1. The shifts are not guaranteed to line up with the network's total stride (and real CNNs typically use zero-padding rather than periodic boundaries), so strided pooling breaks exact equivariance and can lead to slightly different pooled features and classification scores.
+    \end{enumerate}
+
+    \newpage
+
+
+    \section*{Question 4}
+
+    \subsection*{(a)}
+    Using the output size formula $H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - k_{\text{eff}}}{s} \right\rfloor + 1$, where the effective kernel size is $k_{\text{eff}} = k + (k - 1)(d - 1)$:
+
+    \begin{enumerate}[label=(\roman*)]
+    \item Starting from $64 \times 64$:
     \begin{itemize}
-        \item \textbf{Why stride alignment matters:} Strided max-pooling ($S=2$) partitions the input into disjoint windows of size $2$. An arbitrary shift such as $k=1$ (not a multiple of the stride) causes elements to cross pooling window boundaries (grid misalignment / aliasing), altering the pairs over which the maximum is computed and breaking exact translation equivariance. Conversely, when the translation is a multiple of the stride ($k = 2m$), the elements within each window stay grouped together and shift as intact blocks to adjacent windows, preserving equivariance at the coarser resolution ($P(T_2 x) = T_1(P(x))$).
-        \item \textbf{Classification scores in Figure 1:} A CNN containing strided pooling layers will \textbf{not necessarily} produce identical classification scores for the three shifted digits in Figure 1. Because the shifts between the digits are arbitrary (not guaranteed to be multiples of the cumulative network stride) and practical networks use zero-padding rather than periodic boundaries, strided pooling breaks exact equivariance, leading to slightly different pooled feature vectors and classification scores.
-    \end{itemize}
-\end{enumerate}
-
-\newpage
-
-\section*{Question 4}
-
-\subsection*{(a) Spatial Dimensions and Receptive Fields}
-Using the spatial output formula $H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - k_{\text{eff}}}{s} \right\rfloor + 1$, where the effective kernel size is $k_{\text{eff}} = k + (k - 1)(d - 1)$:
-
-\begin{enumerate}[label=(\roman*)]
-    \item \textbf{Spatial dimensions after each layer (starting from $64 \times 64$):}
-    \begin{itemize}
-        \item \textbf{Layer 1} ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{64 + 2(1) - 3}{1} \right\rfloor + 1 = 64 \implies 64 \times 64$.
-        \item \textbf{Layer 2} ($k=2, s=2, d=1, p=0 \implies k_{\text{eff}}=2$): $\left\lfloor \frac{64 + 0 - 2}{2} \right\rfloor + 1 = 32 \implies 32 \times 32$.
-        \item \textbf{Layer 3} ($k=3, s=1, d=2, p=2 \implies k_{\text{eff}}=3 + 2(1) = 5$): $\left\lfloor \frac{32 + 2(2) - 5}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
-        \item \textbf{Layer 4} ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
-    \end{itemize}
-
-    \item \textbf{Theoretical receptive field after each layer:}
-    Using $r_L = r_{L-1} + (k_L^{\text{eff}} - 1) \prod_{i=1}^{L-1} s_i$ with $r_0 = 1$~\cite{araujo2019computing}:
-    \begin{itemize}
-        \item \textbf{Layer 1:} $r_1 = 1 + (3 - 1) \cdot 1 = 3 \implies 3 \times 3$.
-        \item \textbf{Layer 2:} $r_2 = 3 + (2 - 1) \cdot 1 = 4 \implies 4 \times 4$.
-        \item \textbf{Layer 3:} $r_3 = 4 + (5 - 1) \cdot (1 \cdot 2) = 4 + 8 = 12 \implies 12 \times 12$.
-        \item \textbf{Layer 4:} $r_4 = 12 + (3 - 1) \cdot (1 \cdot 2 \cdot 1) = 12 + 4 = 16 \implies 16 \times 16$.
+        \item Layer 1 ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{64 + 2(1) - 3}{1} \right\rfloor + 1 = 64 \implies 64 \times 64$.
+        \item Layer 2 ($k=2, s=2, d=1, p=0 \implies k_{\text{eff}}=2$): $\left\lfloor \frac{64 + 0 - 2}{2} \right\rfloor + 1 = 32 \implies 32 \times 32$.
+        \item Layer 3 ($k=3, s=1, d=2, p=2 \implies k_{\text{eff}}=3 + 2(1) = 5$): $\left\lfloor \frac{32 + 2(2) - 5}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
+        \item Layer 4 ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
     \end{itemize}
 
-    \item \textbf{Modifying Layer 3 to $d = 1$ and $p = 1$:}
-    With $d = 1$, the effective kernel size of Layer 3 decreases from $5 \times 5$ to $3 \times 3$:
+    \item Using $r_L = r_{L-1} + (k_L^{\text{eff}} - 1) \prod_{i=1}^{L-1} s_i$ with $r_0 = 1$~\cite{araujo2019computing}:
     \begin{itemize}
-        \item \textbf{Final receptive field:} Decreases from $16 \times 16$ to $12 \times 12$, since $r_3 = 4 + (3 - 1)\cdot 2 = 8$ and $r_4 = 8 + (3 - 1)\cdot 2 = 12$.
-        \item \textbf{Output dimensions:} Remain unchanged at $32 \times 32$ after both Layer 3 and Layer 4, because reducing the padding ($p=1$ instead of $2$) exactly compensates for reducing the effective kernel size ($k_{\text{eff}}=3$ instead of $5$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32$.
-        \item \textbf{Number of convolutional weights:} Remains unchanged ($C_{\text{in}} \times C_{\text{out}} \times 3 \times 3$), as neither dilation nor zero-padding adds or removes learnable kernel parameters.
-    \end{itemize}
-\end{enumerate}
-
-\subsection*{(b) Dense Connectivity and Feature Growth}
-\begin{enumerate}[label=(\roman*)]
-    \item \textbf{Input channels received by each layer:}
-    \begin{itemize}
-        \item \textbf{Layer 1:} $32$ channels (original input).
-        \item \textbf{Layer 2:} $32 + 12 = 44$ channels.
-        \item \textbf{Layer 3:} $32 + 12 + 12 = 56$ channels.
+        \item Layer 1: $r_1 = 1 + (3 - 1) \cdot 1 = 3 \implies 3 \times 3$.
+        \item Layer 2: $r_2 = 3 + (2 - 1) \cdot 1 = 4 \implies 4 \times 4$.
+        \item Layer 3: $r_3 = 4 + (5 - 1) \cdot (1 \cdot 2) = 4 + 8 = 12 \implies 12 \times 12$.
+        \item Layer 4: $r_4 = 12 + (3 - 1) \cdot (1 \cdot 2 \cdot 1) = 12 + 4 = 16 \implies 16 \times 16$.
     \end{itemize}
 
-    \item \textbf{Total output channels of the dense block:}
-    \[
-        32 + 3 \times 12 = 68 \text{ channels.}
-    \]
+    \item With $d = 1$ and $p = 1$, Layer 3's effective kernel size shrinks from $5 \times 5$ down to $3 \times 3$:
+    \begin{itemize}
+        \item The final receptive field drops from $16 \times 16$ to $12 \times 12$, since $r_3 = 4 + (3 - 1)\cdot 2 = 8$ and $r_4 = 8 + (3 - 1)\cdot 2 = 12$.
+        \item The output dimensions stay $32 \times 32$ after both Layer 3 and Layer 4, because lowering the padding from $p=2$ to $p=1$ cancels out the smaller effective kernel ($k_{\text{eff}}=3$ instead of $5$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32$.
+        \item The number of convolutional weights stays the same ($C_{\text{in}} \times C_{\text{out}} \times 3 \times 3$), since neither dilation nor zero-padding changes how many learnable weights are in the kernel.
+    \end{itemize}
+    \end{enumerate}
 
-    \item \textbf{Total learnable convolutional weights:}
-    Each layer uses $12$ filters of spatial size $3 \times 3$ across all its input channels:
+    \subsection*{(b)}
+    \begin{enumerate}[label=(\roman*)]
+    \item Starting from $32$ input channels:
+    \begin{itemize}
+        \item Layer 1: $32$ channels (original input).
+        \item Layer 2: $32 + 12 = 44$ channels.
+        \item Layer 3: $32 + 12 + 12 = 56$ channels.
+    \end{itemize}
+
+    \item $32 + 3 \times 12 = 68$ channels.
+
+    \item Each layer has $12$ filters of size $3 \times 3$ spanning all of its input channels:
     \begin{align*}
         \text{Weights} &= (32 \times 12 \times 3 \times 3) + (44 \times 12 \times 3 \times 3) + (56 \times 12 \times 3 \times 3) \\
-                       &= (32 + 44 + 56) \times 108 = 132 \times 108 = 14,256.
+        &= (32 + 44 + 56) \times 108 = 132 \times 108 = 14,256.
     \end{align*}
 
-    \item \textbf{Reason for channel growth:}
-    Unlike standard sequential layers where each layer's output replaces the previous feature maps, dense connectivity concatenates the original input together with all feature maps produced by preceding layers. Consequently, each subsequent layer receives all previously accumulated feature maps plus the $12$ new feature maps generated at the preceding step.
-\end{enumerate}
+    \item In a standard sequential CNN, each layer replaces the previous feature maps with its own output. In a dense block, each layer concatenates its $12$ new feature maps onto the original input and all earlier layers' outputs, so every next layer gets all the accumulated channels plus $12$ more.
+    \end{enumerate}
 
-\subsection*{(c) Residual Block with Channel Mismatch}
-\begin{enumerate}[label=(\roman*)]
-    \item \textbf{Why direct addition is invalid:}
-    Element-wise tensor addition $Y = X + F(X)$ requires both tensors to have identical shapes across all dimensions. Here, $X \in \mathbb{R}^{B \times 32 \times H \times W}$ has $32$ channels whereas $F(X) \in \mathbb{R}^{B \times 64 \times H \times W}$ has $64$ channels, causing a mismatch along the channel dimension.
+    \subsection*{(c)}
+    \begin{enumerate}[label=(\roman*)]
+    \item Element-wise addition $Y = X + F(X)$ requires both tensors to have the exact same shape. Here, $X \in \mathbb{R}^{B \times 32 \times H \times W}$ has $32$ channels while $F(X) \in \mathbb{R}^{B \times 64 \times H \times W}$ has $64$ channels, so the channel dimensions do not match.
 
-    \item \textbf{Shortcut modification with a $1 \times 1$ convolution:}
-    Apply a $1 \times 1$ convolution $W_s$ with $32$ input channels and $64$ output channels (stride $1$, padding $0$) along the shortcut path so that $Y = W_s(X) + F(X)$.
-    \begin{itemize}
-        \item \textbf{Output dimensions:} $Y \in \mathbb{R}^{B \times 64 \times H \times W}$.
-        \item \textbf{Learnable weights introduced:} $64 \times 32 \times 1 \times 1 = 2,048$ parameters.
-    \end{itemize}
+    \item Put a single $1 \times 1$ convolution $W_s$ with $32$ input channels and $64$ output channels (stride $1$, padding $0$) on the shortcut branch, giving $Y = W_s(X) + F(X)$. The output has dimensions $Y \in \mathbb{R}^{B \times 64 \times H \times W}$, and this introduces $64 \times 32 \times 1 \times 1 = 2,048$ learnable weights.
 
-    \item \textbf{Behavior when $F(X) = 0$:}
-    If $F(X) = 0$ for every input, the modified residual block computes
+    \item If $F(X) = 0$ for all inputs, the block outputs
     \[
-        Y = W_s(X) + 0 = W_s(X),
+        Y = W_s(X) + 0 = W_s(X).
     \]
-    which is a learned linear projection from $\mathbb{R}^{32}$ to $\mathbb{R}^{64}$ across channels rather than the identity mapping $Y = X$ (indeed, $Y = X$ cannot even hold directly because $Y$ and $X$ have different channel dimensions, $64$ vs.\ $32$). In contrast, when the input and output dimensions of a residual block already match, the shortcut connection is the pure identity mapping ($Y = X + F(X)$), so setting $F(X) = 0$ immediately recovers the exact identity function $Y = X$.
-\end{enumerate}
+    Instead of the identity $Y = X$ (which cannot even hold directly here since $X$ has $32$ channels and $Y$ has $64$), the block acts as a learned linear projection from $\mathbb{R}^{32}$ to $\mathbb{R}^{64}$ across the channels. By comparison, when a residual block's input and output already have the same shape, the shortcut is just the identity ($Y = X + F(X)$), so setting $F(X) = 0$ directly gives $Y = X$.
+    \end{enumerate}
 
-\begin{thebibliography}{1}
-    \bibitem{araujo2019computing}
-    A.~Araujo, W.~Norris, and J.~Sim,
-    ``Computing Receptive Fields of Convolutional Neural Networks,''
-    \emph{Distill}, 2019.
-    \url{https://doi.org/10.23915/distill.00021}.
-\end{thebibliography}
+    \begin{thebibliography}{1}
+        \bibitem{araujo2019computing}
+        A.~Araujo, W.~Norris, and J.~Sim,
+        ``Computing Receptive Fields of Convolutional Neural Networks,''
+        \emph{Distill}, 2019.
+        \url{https://doi.org/10.23915/distill.00021}.
+    \end{thebibliography}
 
 \end{document}
