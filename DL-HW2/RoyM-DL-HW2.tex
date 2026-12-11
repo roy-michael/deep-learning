@@ -78,7 +78,7 @@
 
     \item Max-pooling with stride $S=2$ splits the input into non-overlapping windows of size $2$. Shifting by $k=1$ (not a multiple of the stride) pushes values across window boundaries, changing which elements get grouped together and breaking exact equivariance. When the shift is a multiple of the stride ($k = 2m$), the elements inside each window stay paired together and simply move as whole blocks to neighboring windows, so equivariance still holds at the downsampled scale ($P(T_2 x) = T_1(P(x))$).
 
-    Because of this, a CNN with strided pooling will \textbf{not necessarily} give the exact same scores for the three shifted digits in Figure 1. The shifts are not guaranteed to line up with the network's total stride (and real CNNs typically use zero-padding rather than periodic boundaries), so strided pooling breaks exact equivariance and can lead to slightly different pooled features and classification scores.
+    Because of this, a CNN with strided pooling will \textbf{not necessarily} give the exact same scores for the three shifted digits in Figure 1. The shifts are not guaranteed to line up with the network's total stride, so strided pooling breaks exact equivariance and can lead to slightly different pooled features and classification scores.
     \end{enumerate}
 
     \newpage
