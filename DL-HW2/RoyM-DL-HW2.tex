@@ -1,0 +1,158 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+
+\title{%
+    \begin{minipage}{0.65\linewidth}
+        \textbf{Deep Learning}\hfill\hfill\hfill\hfill{\large Winter 2026--2027}
+    \end{minipage}\\[0.5em]
+    \large Homework 2 Solutions --- Convolutional Networks (Questions 3--4)%
+}
+\author{Roy Michael}
+\date{December 2026}
+
+\begin{document}
+    \maketitle
+
+
+    \section*{Question 3}
+
+    \subsection*{(a)}
+    \begin{itemize}
+        \item For the classification network $f_{\text{cls}}$, we want it to be \textbf{translation invariant}: shifting the digit in the image (without cutting it off) should not change the predicted class scores,
+        \[
+            f_{\text{cls}}(Tx) = f_{\text{cls}}(x).
+        \]
+        \item For the semantic segmentation network $f_{\text{seg}}$, we want it to be \textbf{translation equivariant}: shifting the input image should shift the output pixel mask in the exact same way,
+        \[
+            f_{\text{seg}}(Tx) = T\bigl(f_{\text{seg}}(x)\bigr).
+        \]
+    \end{itemize}
+
+    \subsection*{(b)}
+    We have $F(x) \in \mathbb{R}^{C \times H \times W}$ with $F(Tx) = T(F(x))$, where $T$ just permutes the spatial positions. That means there is a permutation $\pi$ of the spatial grid $\{1,\dots,H\} \times \{1,\dots,W\}$ such that for every channel $c \in \{1,\dots,C\}$:
+    \[
+        [T(F(x))]_{c,i,j} = F(x)_{c,\pi(i,j)}.
+    \]
+    Applying Global Average Pooling $G$ to $F(Tx)$ for channel $c$ gives:
+    \begin{align*}
+        G(F(Tx))_c &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [F(Tx)]_{c,i,j} \\
+        &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} [T(F(x))]_{c,i,j} \\
+        &= \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)}.
+    \end{align*}
+    Because $\pi$ simply reorders all spatial indices $\{1,\dots,H\} \times \{1,\dots,W\}$, the double sum adds up the exact same $HW$ values, just in a different order. Since addition does not depend on order:
+    \[
+        \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,\pi(i,j)} = \frac{1}{HW} \sum_{i=1}^{H} \sum_{j=1}^{W} F(x)_{c,i,j} = G(F(x))_c.
+    \]
+    This holds for every channel $c$, so $G(F(Tx)) = G(F(x))$.
+
+    \medskip
+    If a classifier $h$ takes only the pooled vector $G(F(x))$ as input, i.e., $f_{\text{cls}}(x) = h(G(F(x)))$, then:
+    \[
+        f_{\text{cls}}(Tx) = h(G(F(Tx))) = h(G(F(x))) = f_{\text{cls}}(x).
+    \]
+    So the whole classifier is \textbf{translation invariant} (assuming equivariant feature maps and periodic boundaries). In Figure 1, the three images are just shifted copies of the same digit, so with an equivariant feature extractor followed by global average pooling, all three produce the exact same pooled feature vector and therefore get identical classification scores.
+
+    \subsection*{(c)}
+    Given $x = [1, 1, 0, 0]$ and a 1D max-pooling layer $P$ with kernel size $2$, stride $2$, and no padding:
+    \begin{enumerate}[label=(\roman*)]
+    \item For $x = [1, 1, 0, 0]$ and $T_1 x = [0, 1, 1, 0]$:
+    \begin{align*}
+        P(x) &= [\max(1, 1),\, \max(0, 0)] = [1, 0], \\
+        P(T_1 x) &= [\max(0, 1),\, \max(1, 0)] = [1, 1].
+    \end{align*}
+    Notice that $T_1(P(x)) = T_1([1, 0]) = [0, 1] \neq [1, 1] = P(T_1 x)$, so a 1-pixel shift breaks exact equivariance.
+
+    \item For $T_2 x = [0, 0, 1, 1]$:
+    \[
+        P(T_2 x) = [\max(0, 0),\, \max(1, 1)] = [0, 1].
+    \]
+    Shifting $P(x)$ circularly by one position to the right gives:
+    \[
+        T_1(P(x)) = T_1([1, 0]) = [0, 1].
+    \]
+    So $P(T_2 x) = T_1(P(x))$.
+
+    \item Max-pooling with stride $S=2$ splits the input into non-overlapping windows of size $2$. Shifting by $k=1$ (not a multiple of the stride) pushes values across window boundaries, changing which elements get grouped together and breaking exact equivariance. When the shift is a multiple of the stride ($k = 2m$), the elements inside each window stay paired together and simply move as whole blocks to neighboring windows, so equivariance still holds at the downsampled scale ($P(T_2 x) = T_1(P(x))$).
+
+    Because of this, a CNN with strided pooling will \textbf{not necessarily} give the exact same scores for the three shifted digits in Figure 1. The shifts are not guaranteed to line up with the network's total stride, so strided pooling breaks exact equivariance and can lead to slightly different pooled features and classification scores.
+    \end{enumerate}
+
+    \newpage
+
+
+    \section*{Question 4}
+
+    \subsection*{(a)}
+    Using the output size formula $H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - k_{\text{eff}}}{s} \right\rfloor + 1$, where the effective kernel size is $k_{\text{eff}} = k + (k - 1)(d - 1)$:
+
+    \begin{enumerate}[label=(\roman*)]
+    \item Starting from $64 \times 64$:
+    \begin{itemize}
+        \item Layer 1 ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{64 + 2(1) - 3}{1} \right\rfloor + 1 = 64 \implies 64 \times 64$.
+        \item Layer 2 ($k=2, s=2, d=1, p=0 \implies k_{\text{eff}}=2$): $\left\lfloor \frac{64 + 0 - 2}{2} \right\rfloor + 1 = 32 \implies 32 \times 32$.
+        \item Layer 3 ($k=3, s=1, d=2, p=2 \implies k_{\text{eff}}=3 + 2(1) = 5$): $\left\lfloor \frac{32 + 2(2) - 5}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
+        \item Layer 4 ($k=3, s=1, d=1, p=1 \implies k_{\text{eff}}=3$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32 \implies 32 \times 32$.
+    \end{itemize}
+
+    \item Using $r_L = r_{L-1} + (k_L^{\text{eff}} - 1) \prod_{i=1}^{L-1} s_i$ with $r_0 = 1$~\cite{araujo2019computing}:
+    \begin{itemize}
+        \item Layer 1: $r_1 = 1 + (3 - 1) \cdot 1 = 3 \implies 3 \times 3$.
+        \item Layer 2: $r_2 = 3 + (2 - 1) \cdot 1 = 4 \implies 4 \times 4$.
+        \item Layer 3: $r_3 = 4 + (5 - 1) \cdot (1 \cdot 2) = 4 + 8 = 12 \implies 12 \times 12$.
+        \item Layer 4: $r_4 = 12 + (3 - 1) \cdot (1 \cdot 2 \cdot 1) = 12 + 4 = 16 \implies 16 \times 16$.
+    \end{itemize}
+
+    \item With $d = 1$ and $p = 1$, Layer 3's effective kernel size shrinks from $5 \times 5$ down to $3 \times 3$:
+    \begin{itemize}
+        \item The final receptive field drops from $16 \times 16$ to $12 \times 12$, since $r_3 = 4 + (3 - 1)\cdot 2 = 8$ and $r_4 = 8 + (3 - 1)\cdot 2 = 12$.
+        \item The output dimensions stay $32 \times 32$ after both Layer 3 and Layer 4, because lowering the padding from $p=2$ to $p=1$ cancels out the smaller effective kernel ($k_{\text{eff}}=3$ instead of $5$): $\left\lfloor \frac{32 + 2(1) - 3}{1} \right\rfloor + 1 = 32$.
+        \item The number of convolutional weights stays the same ($C_{\text{in}} \times C_{\text{out}} \times 3 \times 3$), since neither dilation nor zero-padding changes how many learnable weights are in the kernel.
+    \end{itemize}
+    \end{enumerate}
+
+    \subsection*{(b)}
+    \begin{enumerate}[label=(\roman*)]
+    \item Starting from $32$ input channels:
+    \begin{itemize}
+        \item Layer 1: $32$ channels (original input).
+        \item Layer 2: $32 + 12 = 44$ channels.
+        \item Layer 3: $32 + 12 + 12 = 56$ channels.
+    \end{itemize}
+
+    \item $32 + 3 \times 12 = 68$ channels.
+
+    \item Each layer has $12$ filters of size $3 \times 3$ spanning all of its input channels:
+    \begin{align*}
+        \text{Weights} &= (32 \times 12 \times 3 \times 3) + (44 \times 12 \times 3 \times 3) + (56 \times 12 \times 3 \times 3) \\
+        &= (32 + 44 + 56) \times 108 = 132 \times 108 = 14,256.
+    \end{align*}
+
+    \item In a standard sequential CNN, each layer replaces the previous feature maps with its own output. In a dense block, each layer concatenates its $12$ new feature maps onto the original input and all earlier layers' outputs, so every next layer gets all the accumulated channels plus $12$ more.
+    \end{enumerate}
+
+    \subsection*{(c)}
+    \begin{enumerate}[label=(\roman*)]
+    \item Element-wise addition $Y = X + F(X)$ requires both tensors to have the exact same shape. Here, $X \in \mathbb{R}^{B \times 32 \times H \times W}$ has $32$ channels while $F(X) \in \mathbb{R}^{B \times 64 \times H \times W}$ has $64$ channels, so the channel dimensions do not match.
+
+    \item Put a single $1 \times 1$ convolution $W_s$ with $32$ input channels and $64$ output channels (stride $1$, padding $0$) on the shortcut branch, giving $Y = W_s(X) + F(X)$. The output has dimensions $Y \in \mathbb{R}^{B \times 64 \times H \times W}$, and this introduces $64 \times 32 \times 1 \times 1 = 2,048$ learnable weights.
+
+    \item If $F(X) = 0$ for all inputs, the block outputs
+    \[
+        Y = W_s(X) + 0 = W_s(X).
+    \]
+    Instead of the identity $Y = X$ (which cannot even hold directly here since $X$ has $32$ channels and $Y$ has $64$), the block acts as a learned linear projection from $\mathbb{R}^{32}$ to $\mathbb{R}^{64}$ across the channels. By comparison, when a residual block's input and output already have the same shape, the shortcut is just the identity ($Y = X + F(X)$), so setting $F(X) = 0$ directly gives $Y = X$.
+    \end{enumerate}
+
+    \begin{thebibliography}{1}
+        \bibitem{araujo2019computing}
+        A.~Araujo, W.~Norris, and J.~Sim,
+        ``Computing Receptive Fields of Convolutional Neural Networks,''
+        \emph{Distill}, 2019.
+        \url{https://doi.org/10.23915/distill.00021}.
+    \end{thebibliography}
+
+\end{document}
