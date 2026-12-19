@@ -764,14 +764,43 @@ def evaluateInput(encoder, decoder, searcher, voc):
 # >>> CELL: BmxxhuysvMiY (BeamSearchDecoder)
 class BeamSearchDecoder(nn.Module):
     def __init__(self, encoder, decoder, beam_size=5):
-        super(BeamSearchDecoder, self).__init__()
-        # Implement here
+        super().__init__()
+        self.encoder = encoder
+        self.decoder = decoder
+        self.beam_size = beam_size
 
     def forward(self, input_seq, input_length, max_length):
-        # Implement here
-        raise NotImplementedError
+        encoder_outputs, encoder_hidden = self.encoder(input_seq, input_length)
+        decoder_hidden = encoder_hidden[:self.decoder.n_layers]
 
+        # Each beam: (tokens, step_log_probs, hidden)
+        beams = [([SOS_token], [], decoder_hidden)]
+        completed = []
 
+        for _ in range(max_length):
+            candidates = []
+            for tokens, scores, hidden in beams:
+                decoder_input = torch.tensor([[tokens[-1]]], device=device, dtype=torch.long)
+                output, next_hidden = self.decoder(decoder_input, hidden, encoder_outputs)
+                log_probs = torch.log(output.squeeze(0).clamp(min=1e-12))
+                top_lp, top_idx = torch.topk(log_probs, self.beam_size)
+
+                for lp, idx in zip(top_lp.tolist(), top_idx.tolist()):
+                    candidates.append((tokens + [idx], scores + [lp], next_hidden))
+
+            if not candidates:
+                break
+
+            candidates.sort(key=lambda b: sum(b[1]), reverse=True)
+            beams = []
+            for cand in candidates[:self.beam_size]:
+                (completed if cand[0][-1] == EOS_token else beams).append(cand)
+
+        best_tokens, best_scores, _ = max(completed or beams, key=lambda b: sum(b[1]))
+        return (
+            torch.tensor(best_tokens[1:], device=device, dtype=torch.long),
+            torch.tensor(best_scores, device=device),
+        )
 # <<< CELL: BmxxhuysvMiY
 
 
@@ -821,17 +850,18 @@ def main(run_training=True, run_chat=False, run_beam_chat=False):
     # Set checkpoint to load from; set to None if starting from scratch
     loadFilename = None
     checkpoint_iter = 4000
-    # loadFilename = os.path.join(save_dir, model_name, corpus_name,
-    #                            '{}-{}_{}'.format(encoder_n_layers,
-    #                            decoder_n_layers, hidden_size),
-    #                            '{}_checkpoint.tar'.format(checkpoint_iter))
+    loadFilename = os.path.join(save_dir, model_name, corpus_name,
+                               '{}-{}_{}'.format(encoder_n_layers,
+                               decoder_n_layers, hidden_size),
+                               '{}_checkpoint.tar'.format(checkpoint_iter))
 
-    # Load model if a loadFilename is provided
+    # Load model if a loadFilename is provided and exists
+    if loadFilename and not os.path.exists(loadFilename):
+        print(f"Checkpoint not found at {loadFilename}; starting from scratch.")
+        loadFilename = None
+
     if loadFilename:
-        # If loading on same machine the model was trained on
-        checkpoint = torch.load(loadFilename)
-        # If loading a model trained on GPU to CPU
-        # checkpoint = torch.load(loadFilename, map_location=torch.device('cpu'))
+        checkpoint = torch.load(loadFilename, map_location=device)
         encoder_sd = checkpoint['en']
         decoder_sd = checkpoint['de']
         encoder_optimizer_sd = checkpoint['en_opt']
@@ -891,16 +921,16 @@ def main(run_training=True, run_chat=False, run_beam_chat=False):
             encoder_optimizer.load_state_dict(encoder_optimizer_sd)
             decoder_optimizer.load_state_dict(decoder_optimizer_sd)
 
-        # If you have cuda, configure cuda to call
+        # Move optimizer state tensors to the active device
         for state in encoder_optimizer.state.values():
             for k, v in state.items():
                 if isinstance(v, torch.Tensor):
-                    state[k] = v.cuda()
+                    state[k] = v.to(device)
 
         for state in decoder_optimizer.state.values():
             for k, v in state.items():
                 if isinstance(v, torch.Tensor):
-                    state[k] = v.cuda()
+                    state[k] = v.to(device)
 
         # Run training iterations
         print("Starting Training!")
@@ -941,4 +971,4 @@ def main(run_training=True, run_chat=False, run_beam_chat=False):
         evaluateInput(encoder, decoder, beam_searcher, voc)
 
 if __name__ == "__main__":
-    main(run_training=True, run_chat=False, run_beam_chat=False)
+    main(run_training=False, run_chat=False, run_beam_chat=True)
