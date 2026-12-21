@@ -255,28 +255,28 @@ class Seq2SeqNMT(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Data Loading Helper (TFDS)
+# Data Loading Helper (Hugging Face datasets)
 # ---------------------------------------------------------------------------
-def tfds_to_lists(tfds_mod, ds, max_examples=None):
+def hf_to_lists(ds, max_examples=None):
     src, tgt = [], []
-    for i, (s, t) in enumerate(tfds_mod.as_numpy(ds)):
-        src.append(s.decode("utf-8"))
-        tgt.append(t.decode("utf-8"))
+    for i, ex in enumerate(ds):
+        src.append(ex["translation"]["pt"])
+        tgt.append(ex["translation"]["en"])
         if max_examples is not None and i + 1 >= max_examples:
             break
     return src, tgt
 
 
 def prepare_data(max_train=60000, max_val=2000, max_test=2000, batch_size=16):
-    import tensorflow_datasets as tfds
+    from datasets import load_dataset
 
-    train_ds = tfds.load("ted_hrlr_translate/pt_to_en", split="train", as_supervised=True)
-    val_ds = tfds.load("ted_hrlr_translate/pt_to_en", split="validation", as_supervised=True)
-    test_ds = tfds.load("ted_hrlr_translate/pt_to_en", split="test", as_supervised=True)
+    train_ds = load_dataset("Helsinki-NLP/opus-100", "en-pt", split="train")
+    val_ds = load_dataset("Helsinki-NLP/opus-100", "en-pt", split="validation")
+    test_ds = load_dataset("Helsinki-NLP/opus-100", "en-pt", split="test")
 
-    train_pt, train_en = tfds_to_lists(tfds, train_ds, max_train)
-    val_pt, val_en = tfds_to_lists(tfds, val_ds, max_val)
-    test_pt, test_en = tfds_to_lists(tfds, test_ds, max_test)
+    train_pt, train_en = hf_to_lists(train_ds, max_train)
+    val_pt, val_en = hf_to_lists(val_ds, max_val)
+    test_pt, test_en = hf_to_lists(test_ds, max_test)
 
     global pt_vocab, en_vocab
     pt_vocab = Vocabulary(train_pt, min_freq=2)
