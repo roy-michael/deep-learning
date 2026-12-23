@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
+import sys
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -326,7 +327,6 @@ class DecoderInit(nn.Module):
 
 # >>> CELL: Fty4zSN4uuZ_ (Decoder)
 """
-
 During training we use teacher forcing:
  - the decoder input at time t is the ground-truth target token at time t
  - the model predicts the token at time t+1
@@ -334,8 +334,6 @@ During training we use teacher forcing:
 Before decoding begins, the decoder must be provided with an initial hidden state and 
 initial cell state.
 """
-
-
 class Decoder(nn.Module):
     """
     the decoder, which generates the English sentence autoregressively.
@@ -428,6 +426,8 @@ class OutputProjection(nn.Module):
         super().__init__()
         # TODO: Implement
 
+        self._proj = nn.Linear(hidden_dim, tgt_vocab_size)
+
     def forward(self, attn_vecs):
         """
         attn_vecs: (B, T, H)
@@ -444,7 +444,7 @@ class OutputProjection(nn.Module):
         # # Predict next word probabilities: (B, output_size)
         # output = F.softmax(self._fc(concat_output), dim=1)
         # return output, h
-        return self.proj(attn_vecs)
+        return self._proj(attn_vecs)
 
 
 # <<< CELL: HIhXEk-Tu2Tt
@@ -460,6 +460,7 @@ class Seq2SeqNMT(nn.Module):
         self.out_proj = out_proj
 
     def forward(self, src_pad, src_lens, tgt_pad):
+
         # 1. Encode the source sentence using the encoder to obtain encoder hidden states.
         enc_hiddens, (h_n, c_n) = self.encoder(src_pad, src_lens)
 
@@ -582,23 +583,18 @@ def prepare_data(
 # ---------------------------------------------------------------------------
 def train(
     train_loader,
-    encoder: EncoderBiLSTM,
-    encoder_optimizer: Adam,
-    decoder: Decoder,
-    decoder_init: DecoderInit,
-    decoder_optimizer: Adam,
+    seq2seq_model: Seq2SeqNMT,
+    optimizer: Adam,
     batch_size,
     clip,
     teacher_forcing_ratio,
 ):
 
     # Ensure dropout layers are in train mode
-    encoder.train()
-    decoder.train()
+    seq2seq_model.train()
 
     # Zero gradients
-    encoder_optimizer.zero_grad()
-    decoder_optimizer.zero_grad()
+    optimizer.zero_grad()
 
     # Move tensors to the correct device
     # input_variable = input_variable.to(device)
@@ -611,63 +607,45 @@ def train(
     print_losses = []
     n_totals = 0
 
-    # **Sequence of Operations**
-    for src_pad, src_lens, tgt_pad, tgt_lens in train_loader:
+    with tqdm(total = (batch_size if batch_size else len(train_loader)), file=sys.stdout) as pbar:
+        # **Sequence of Operations**
+        for src_pad, src_lens, tgt_pad, tgt_lens in train_loader:
 
-        # 1. Forward pass the input batch through the encoder.
-        enc_hiddens, (h_n, c_n) = encoder(src_pad, src_lens)
+            # 1. Forward pass the input batch through the encoder.
 
-        # Determine if we are using teacher forcing this iteration
-        use_teacher_forcing = random.random() < teacher_forcing_ratio
+            y_hat = seq2seq_model(src_pad, src_lens, tgt_pad)
 
-        # 3. Decode one time step at a time:
-        # for t in range(max_target_len):
-        """
-        def forward(self, tgt_pad, dec_init_state, enc_hiddens, src_lens):        
-        tgt_pad:       (B, T_tgt) includes <bos> ... <eos>
-        dec_init_state: (h0_dec, c0_dec) each (B, H)
-        enc_hiddens:   (B, T_src, 2H)
-        src_lens:      (B,)
+            # Determine if we are using teacher forcing this iteration
+            use_teacher_forcing = random.random() < teacher_forcing_ratio
 
-        returns:
-          attn_vecs: (B, T_tgt-1, H)
-        """
-        dec_init_state = decoder_init(h_n, c_n)
-        attn_vecs = decoder(
-            tgt_pad,
-            dec_init_state,
-            enc_hiddens,
-            src_lens,
-        )
+            # - apply teacher forcing with probability `teacher_forcing_ratio`
+            # - otherwise, feed the decoder’s own prediction as the next input
+            if use_teacher_forcing:
+                decoder_input = target_variable[t].view(1, -1)
+            else:
+                _, topi = decoder_output.topk(1)
+                decoder_input = topi.transpose(0, 1).detach().to(device)
 
-        # - apply teacher forcing with probability `teacher_forcing_ratio`
-        # - otherwise, feed the decoder’s own prediction as the next input
-        if use_teacher_forcing:
-            decoder_input = target_variable[t].view(1, -1)
-        else:
-            _, topi = decoder_output.topk(1)
-            decoder_input = topi.transpose(0, 1).detach().to(device)
+            # 4. Compute and accumulate masked loss.
+            mask_loss, n_total = maskNLLLoss(
+                inp=decoder_output,
+                target=target_variable[t],
+                mask=mask[t],
+            )
+            loss += mask_loss
+            print_losses.append(mask_loss.item() * n_total)
+            n_totals += n_total
 
-        # 4. Compute and accumulate masked loss.
-        mask_loss, n_total = maskNLLLoss(
-            inp=decoder_output,
-            target=target_variable[t],
-            mask=mask[t],
-        )
-        loss += mask_loss
-        print_losses.append(mask_loss.item() * n_total)
-        n_totals += n_total
+            # 5. Backpropagate gradients.
+            loss.backward()
 
-        # 5. Backpropagate gradients.
-        loss.backward()
+            # 6. Clip gradients.
+            _ = nn.utils.clip_grad_norm_(encoder.parameters(), clip)
+            _ = nn.utils.clip_grad_norm_(decoder.parameters(), clip)
 
-        # 6. Clip gradients.
-        _ = nn.utils.clip_grad_norm_(encoder.parameters(), clip)
-        _ = nn.utils.clip_grad_norm_(decoder.parameters(), clip)
-
-        # 7. Adjust model weights.
-        encoder_optimizer.step()
-        decoder_optimizer.step()
+            # 7. Adjust model weights.
+            encoder_optimizer.step()
+            decoder_optimizer.step()
 # Entry Point — Hit Run / Debug on this file directly!
 # ---------------------------------------------------------------------------
 
@@ -701,13 +679,12 @@ def main():
     encoder = EncoderBiLSTM(src_vocab_size, hidden_size, hidden_size, src_pad_idx, dropout)
     decoder = Decoder(tgt_vocab_size, hidden_size, hidden_size, tgt_pad_idx, dropout)
     decoder_init = DecoderInit(hidden_size)
+    out_proj = OutputProjection(hidden_size, tgt_vocab_size)
+
+    seq2seq_model = Seq2SeqNMT(encoder, decoder, decoder_init, out_proj)
 
     print('Building optimizers ...')
-    encoder_optimizer = optim.Adam(encoder.parameters(), lr=learning_rate)
-    decoder_optimizer = optim.Adam(
-        decoder.parameters(),
-        lr=learning_rate * decoder_learning_ratio,
-    )
+    optimizer = optim.Adam(seq2seq_model.parameters(), lr=learning_rate)
     loss_function = nn.CrossEntropyLoss()
 
     """
@@ -729,11 +706,8 @@ def main():
 
         loss = train(
             train_loader,
-            encoder,
-            encoder_optimizer,
-            decoder,
-            decoder_init,
-            decoder_optimizer,
+            seq2seq_model,
+            optimizer,
             batch_size,
             clip,
             teacher_forcing_ratio,
