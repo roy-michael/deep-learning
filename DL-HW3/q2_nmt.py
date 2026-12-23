@@ -20,10 +20,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import optim
+from torch.nn import CrossEntropyLoss
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence, pad_sequence
 from torch.optim import Adam
 from torch.utils.data import DataLoader, Dataset, Sampler
 from tqdm.auto import tqdm
+
+USE_CUDA = torch.cuda.is_available()
+device = torch.device("cuda" if USE_CUDA else "cpu")
 
 # ---------------------------------------------------------------------------
 # Tokenization & Vocabulary
@@ -259,25 +263,35 @@ class DotProductAttention(nn.Module):
         T_src, 2H).
         """
 
+        # vectorizing it to speed things up
+        single_step = dec_h.dim() == 2
+        if single_step:
+            dec_h = dec_h.unsqueeze(1)  # (B, 1, H)
+
         # Because the encoder states have dimension 2H while the decoder state has
         # dimension H, we first project encoder states to dimension H so that the dot
         # product is well-defined.
         enc_hiddens_proj = self._proj(enc_hiddens) # (B, S, N)
 
-        scores = torch.bmm(enc_hiddens_proj, dec_h.unsqueeze(2)).squeeze(2)  # (B, S)
+        # 2. All T x S dot products in one bmm: (B, T, H) @ (B, H, S) -> (B, T, S)
+        scores = torch.bmm(dec_h, enc_hiddens_proj.transpose(1, 2))
 
         # Padding positions in the source should not receive attention, so we apply a
         # mask based on src_lens.
         S = enc_hiddens.size(1)  # since enc_hiddens has shape (B, T_src, 2H)
-        mask = torch.arange(S, device=enc_hiddens.device).unsqueeze(0 ) >= src_lens.unsqueeze(1)  # (B, S)
-        scores = scores.masked_fill(mask, float("-inf"))
+        mask = (
+            torch.arange(S, device=enc_hiddens.device).unsqueeze(0)
+            >= src_lens.to(enc_hiddens.device).unsqueeze(1))  # (B, S)
+        scores = scores.masked_fill(mask.unsqueeze(1), float("-inf"))
 
         # normalize these scores with a softmax to obtain attention weights over the
         # source positions
         attn = F.softmax(scores, dim=-1)
 
         # compute a context vector as a weighted sum of encoder states.
-        return torch.bmm(attn.unsqueeze(1), enc_hiddens).squeeze(1) # (B, 2H)
+        contexts = torch.bmm(attn, enc_hiddens) # (B, T, 2H)
+
+        return contexts.squeeze(1) if single_step else contexts # (B, T, 2H) or (B, 2H)
 
 # <<< CELL: ULxOg2cHujEy
 
@@ -367,61 +381,43 @@ class Decoder(nn.Module):
           attn_vecs: (B, T_tgt-1, H)
         """
         # TODO: Implement
-        # TODO: teacher forcing!
         """
         Once initialized, decoding proceeds as follows:
         """
         # Embed the input target tokens (excluding the last token).
-        embeddings = self._dropout(self._embedding(tgt_pad[:, -1:]))
+        embeddings = self._dropout(self._embedding(tgt_pad[:, :-1]))
 
         # Run a unidirectional LSTM to update the decoder hidden state at each timestep.
         h0, c0 = dec_init_state
         dec_hiddens, _ = self._lstm(embeddings, (h0.unsqueeze(0), c0.unsqueeze(0)))
 
         # Use attention to compute a context vector from the encoder hidden states.
-        attn_vecs = []
-        for t in range(dec_hiddens.size(1)):
-            h_t = dec_hiddens[:, t, :]  # (B, H)
-            context_t = self._att(h_t, enc_hiddens, src_lens)  # (B, 2H)
-            combined = torch.cat([h_t, context_t], dim=1)  # (B, 3H)
-            attn_t = self._dropout(torch.tanh(self.combine(combined)))  # (B, H)
-            attn_vecs.append(attn_t)
+        # attn_vecs = []
+        # for t in range(dec_hiddens.size(1)):
+        #     h_t = dec_hiddens[:, t, :]  # (B, H)
+        #     context_t = self._att(h_t, enc_hiddens, src_lens)  # (B, 2H)
+        #     combined = torch.cat([h_t, context_t], dim=1)  # (B, 3H)
+        #     attn_t = self._dropout(torch.tanh(self.combine(combined)))  # (B, H)
+        #     attn_vecs.append(attn_t)
 
-        return torch.stack(attn_vecs, dim=1)  # (B, T_tgt - 1, H)
+        contexts = self._att(dec_hiddens, enc_hiddens, src_lens)  # (B, T, 2H)
+        combined = torch.cat([dec_hiddens, contexts], dim=-1)  # (B, T, 3H)
+        attn_vecs = self._dropout(torch.tanh(self.combine(combined)))  # (B, T, H)
 
-
-        context = self._att(enc_hiddens, src_lens)
-
-        # Combine the decoder hidden state and context vector to form an attentional
-        # vector that will later be mapped to vocabulary logits.
-        lstm_output = outputs.squeeze(0)  # (B, H)
-        context = context.squeeze(1)  # (B, H)
-        concat_input = torch.cat((lstm_output, context), dim=1)  # (B, 2H)
-        concat_output = torch.tanh(self.concat(concat_input))  # (B, H)
-
-        # The decoder returns a sequence of attentional vectors of shape (B, T_tgt-1, H).
-        return embeddings, concat_output
-
+        return attn_vecs  # (B, T_tgt - 1, H)
 
 # <<< CELL: Fty4zSN4uuZ_
 
 
 # >>> CELL: HIhXEk-Tu2Tt (OutputProjection)
-"""
-At each decoding timestep, the decoder produces an attentional vector of shape (B, H). 
-This vector is a continuous representation, but the task requires predicting a discrete 
-token from the target vocabulary.
-
-We therefore apply a learned linear transformation that maps:
- - from hidden dimension H
- - to target vocabulary size |V_tgt|
-This produces logits (unnormalized scores) of shape (B, T_tgt-1, |V_tgt|). During 
-training, 
-these logits are used with the cross-entropy loss (while ignoring <pad> tokens).
-"""
-
 
 class OutputProjection(nn.Module):
+    """
+    apply a learned linear transformation that maps:
+    - from hidden dimension H
+    - to target vocabulary size |V_tgt|
+    This produces logits (unnormalized scores) of shape (B, T_tgt-1, |V_tgt|).
+    """
     def __init__(self, hidden_dim, tgt_vocab_size):
         super().__init__()
         # TODO: Implement
@@ -434,16 +430,7 @@ class OutputProjection(nn.Module):
         returns:
           logits: (B, T, |V_tgt|)
         """
-        # 5. Combine the decoder state and context vector.
-        # gru_output = y.squeeze(0)  # (B, H)
-        # context = context.squeeze(1)  # (B, H)
-        # concat_input = torch.cat((gru_output, context), dim=1)  # (B, 2H)
-        # concat_output = torch.tanh(self.concat(concat_input))  # (B, H)
-        #
-        # # 6. Predict a probability distribution over the vocabulary.
-        # # Predict next word probabilities: (B, output_size)
-        # output = F.softmax(self._fc(concat_output), dim=1)
-        # return output, h
+
         return self._proj(attn_vecs)
 
 
@@ -472,13 +459,10 @@ class Seq2SeqNMT(nn.Module):
 
         # 4. Apply the output projection to map decoder representations to vocabulary logits.
         logits = self.out_proj(attn_vecs)
-        return logits
-        logits = self.out_proj(y)
 
         # The model’s forward method returns the unnormalized logits for all target
         # positions, which will later be used to compute the training loss.
         return logits
-
 
 # <<< CELL: yRaWbKbswAiw
 
@@ -503,6 +487,8 @@ def prepare_data(
     batch_size=16,
     verify=True,
 ):
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
     from datasets import load_dataset
 
     print("Loading datasets...")
@@ -582,19 +568,17 @@ def prepare_data(
 
 # ---------------------------------------------------------------------------
 def train(
-    train_loader,
+    train_loader: DataLoader,
     seq2seq_model: Seq2SeqNMT,
     optimizer: Adam,
+    loss_fn,
+    tgt_pad_idx,
     batch_size,
     clip,
-    teacher_forcing_ratio,
 ):
 
     # Ensure dropout layers are in train mode
     seq2seq_model.train()
-
-    # Zero gradients
-    optimizer.zero_grad()
 
     # Move tensors to the correct device
     # input_variable = input_variable.to(device)
@@ -603,76 +587,75 @@ def train(
     # lengths = lengths.to("cpu")  # required by pack_padded_sequence
 
     # Initialize variables
-    loss = 0
-    print_losses = []
-    n_totals = 0
+    losses = []
+    total_loss = 0
+    total_tokens = 0
 
-    with tqdm(total = (batch_size if batch_size else len(train_loader)), file=sys.stdout) as pbar:
-        # **Sequence of Operations**
+    with tqdm(total = len(train_loader) , file=sys.stdout) as pbar:
         for src_pad, src_lens, tgt_pad, tgt_lens in train_loader:
 
-            # 1. Forward pass the input batch through the encoder.
+            src_pad, src_lens = src_pad.to(device), src_lens.to(device)
+            tgt_pad, tgt_lens = tgt_pad.to(device), tgt_lens.to(device)
 
-            y_hat = seq2seq_model(src_pad, src_lens, tgt_pad)
+            # **Sequence of Operations**
+            # Forward pass the input batch through the encoder + decoder.
+            logits = seq2seq_model(src_pad, src_lens, tgt_pad)
+            targets = tgt_pad[:, 1:]
 
-            # Determine if we are using teacher forcing this iteration
-            use_teacher_forcing = random.random() < teacher_forcing_ratio
+            # Zero gradients
+            optimizer.zero_grad()
 
-            # - apply teacher forcing with probability `teacher_forcing_ratio`
-            # - otherwise, feed the decoder’s own prediction as the next input
-            if use_teacher_forcing:
-                decoder_input = target_variable[t].view(1, -1)
-            else:
-                _, topi = decoder_output.topk(1)
-                decoder_input = topi.transpose(0, 1).detach().to(device)
+            # Compute and accumulate masked loss.
+            loss = loss_fn(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
+            n_tokens = (targets != tgt_pad_idx).sum().item()
+            total_loss += loss.item() * n_tokens
+            total_tokens += n_tokens
 
-            # 4. Compute and accumulate masked loss.
-            mask_loss, n_total = maskNLLLoss(
-                inp=decoder_output,
-                target=target_variable[t],
-                mask=mask[t],
-            )
-            loss += mask_loss
-            print_losses.append(mask_loss.item() * n_total)
-            n_totals += n_total
+            #TODO: loss.to(device)?!
 
             # 5. Backpropagate gradients.
             loss.backward()
 
             # 6. Clip gradients.
-            _ = nn.utils.clip_grad_norm_(encoder.parameters(), clip)
-            _ = nn.utils.clip_grad_norm_(decoder.parameters(), clip)
+            _ = nn.utils.clip_grad_norm_(seq2seq_model.parameters(), clip)
 
             # 7. Adjust model weights.
-            encoder_optimizer.step()
-            decoder_optimizer.step()
+            optimizer.step()
+
+            losses.append(loss.item())
+            # n_totals += n_total
+            pbar.update(1); pbar.set_description(f"train loss={losses[-1]:.3f}%")
+
+    return total_loss // total_tokens
 # Entry Point — Hit Run / Debug on this file directly!
 # ---------------------------------------------------------------------------
 
 
 def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    train_loader, val_loader, (test_pt, test_en) = prepare_data()
+
+    print('Preparing data...')
+    train_loader, val_loader, (test_pt, test_en) = prepare_data(batch_size=64)
 
     # >>> CELL: anHH0EC7xs0K (Training)
     # TODO: Implement
 
-    epochs = 25
-    hidden_size = 500
+    EPOCHS = 25
+    hidden_size = 256   # 500
     dropout = 0.1
-    batch_size = 64
+    BATCHS_PER_EPOCH = 64
 
-    clip = 50.0
-    teacher_forcing_ratio = 1.0
-    learning_rate = 0.0001
-    decoder_learning_ratio = 5.0
-    print_every = 1
+    clip = 1.0
+    learning_rate = 1e-3
 
     src_vocab_size = len(pt_vocab)
     tgt_vocab_size = len(en_vocab)
 
     src_pad_idx = pt_vocab.stoi[PAD_TOKEN]
     tgt_pad_idx = en_vocab.stoi[PAD_TOKEN]
+
+    train_losses = []
+    val_losses = []
 
     print('Building encoder and decoder ...')
     # Initialize encoder & decoder models
@@ -681,14 +664,12 @@ def main():
     decoder_init = DecoderInit(hidden_size)
     out_proj = OutputProjection(hidden_size, tgt_vocab_size)
 
-    seq2seq_model = Seq2SeqNMT(encoder, decoder, decoder_init, out_proj)
-
-    print('Building optimizers ...')
+    seq2seq_model = Seq2SeqNMT(encoder, decoder, decoder_init, out_proj).to(device)
     optimizer = optim.Adam(seq2seq_model.parameters(), lr=learning_rate)
-    loss_function = nn.CrossEntropyLoss()
+    loss_fn = nn.CrossEntropyLoss(ignore_index=tgt_pad_idx)
 
     """
-    The model is trained for 25 epochs using the Adam optimizer. 
+    The model is trained for 25 EPOCHS using the Adam optimizer. 
     The training objective is token-level cross-entropy loss, computed over the target 
     sequence under teacher forcing. Padding tokens (<pad>) do not correspond to real 
     words and are therefore ignored when computing the loss.   
@@ -702,25 +683,29 @@ def main():
     Finally, we plot the training and validation loss curves as a function of epoch. 
     Both curves should appear on the same graph for comparison.
     """
-    for epoch in range(epochs):
+    for epoch in range(EPOCHS):
 
-        loss = train(
+        print(f"=== EPOCH {epoch + 1} / {EPOCHS} ===")
+
+        train_loss = train(
             train_loader,
             seq2seq_model,
             optimizer,
-            batch_size,
+            loss_fn,
+            tgt_pad_idx,
+            BATCHS_PER_EPOCH,
             clip,
-            teacher_forcing_ratio,
         )
 
+        train_losses.append(train_loss)
+
         # After each training epoch, the model is evaluated on a held-out validation
-        # set
-        #     (without updating parameters).
-        for train_pt, val_pt in val_loader:
-            evaluate()
+        # set (without updating parameters).
+        val_loss = evaluate(seq2seq_model, loss_fn, val_loader, tgt_pad_idx)
+        val_losses.append(val_loss)
 
         # Return average loss per non-pad token
-        return sum(print_losses) / n_totals
+        print(train_loss, val_loss)
 
     # <<< CELL: anHH0EC7xs0K
 
@@ -729,62 +714,44 @@ def main():
     # <<< CELL: Bd8Fg-MhmGAB
 
 
-def evaluate(encoder, decoder, searcher, voc, sentence):
+def evaluate(
+    seq2seq_model: Seq2SeqNMT,
+    loss_fn: CrossEntropyLoss,
+    val_loader: DataLoader,
+    tgt_pad_idx):
     """
     Evaluate a single input sentence using greedy decoding.
     Out-of-vocabulary words are mapped to UNK_token.
     """
 
     # Ensure dropout layers are in train mode
-    encoder.eval()
-    decoder.eval()
+    seq2seq_model.eval()
 
-    # words -> indexes (UNK-safe)
-    indexes = [
-                  voc.word2index.get(word, UNK_token)
-                  for word in sentence.split(' ')
-              ] + [EOS_token]
+    total_tokens = 0
+    total_loss = 0
 
-    indexes_batch = [indexes]
+    with tqdm(total=len(val_loader), desc="Evaluating", file=sys.stdout) as pbar:
 
-    # Create lengths tensor
-    lengths = torch.tensor([len(indexes)])
+        for src_pad, src_lens, tgt_pad, tgt_lens in val_loader:
 
-    # Prepare input batch (max_length, batch_size=1)
-    input_batch = torch.LongTensor(indexes_batch).transpose(0, 1)
-    input_batch = input_batch.to(device)
-    lengths = lengths.to("cpu")
+            src_pad, src_lens, = src_pad.to(device), src_lens.to(device)
+            tgt_pad, tgt_lens = tgt_pad.to(device), tgt_lens.to(device)
 
-    # Decode sentence
-    tokens, scores = searcher(input_batch, lengths, max_length)
+            with torch.no_grad():
+                logits = seq2seq_model(src_pad, src_lens, tgt_pad)
 
-    # indexes -> words
-    decoded_words = [voc.index2word[token.item()] for token in tokens]
-    return decoded_words
+            S, B, V = logits.shape
+            targets = tgt_pad.view(-1, B)
 
+            loss = loss_fn(logits, targets)
 
-def evaluateInput(encoder, decoder, searcher, voc):
-    """
-    Interactive chatbot interface.
-    Type 'q' or 'quit' to exit.
-    """
-    while True:
-        # Get input sentence
-        input_sentence = input('> ')
-        if input_sentence in ('q', 'quit'):
-            break
+            n_tokens = (targets != tgt_pad_idx).sum().item()
+            total_loss += loss.item() * n_tokens
+            total_tokens += n_tokens
 
-        # Normalize input
-        input_sentence = normalizeString(input_sentence)
+            pbar.update(); pbar.set_description(f"eval loss={loss.item():.3f}%")
 
-        # Evaluate sentence
-        output_words = evaluate(encoder, decoder, searcher, voc, input_sentence)
-
-        # Remove EOS and PAD tokens from output
-        output_words = [w for w in output_words if w not in ('EOS', 'PAD')]
-
-        print('Bot:', ' '.join(output_words))
-
+    return total_loss / total_tokens
 
 if __name__ == "__main__":
     main()
