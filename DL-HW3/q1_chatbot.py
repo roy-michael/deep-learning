@@ -27,6 +27,7 @@ from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
 USE_CUDA = torch.cuda.is_available()
 device = torch.device("cuda" if USE_CUDA else "cpu")
+print('Device:', device)
 
 # ---------------------------------------------------------------------------
 # Constants & module-level state shared with notebook-style functions

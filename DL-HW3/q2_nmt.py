@@ -28,6 +28,7 @@ from tqdm.auto import tqdm
 
 USE_CUDA = torch.cuda.is_available()
 device = torch.device("cuda" if USE_CUDA else "cpu")
+print('Device:', device)
 
 # ---------------------------------------------------------------------------
 # Tokenization & Vocabulary
@@ -221,7 +222,8 @@ class EncoderBiLSTM(nn.Module):
             embedded_input,
             src_lens.cpu(),
             batch_first=True,
-            enforce_sorted=False)
+            enforce_sorted=False,
+        )
 
         # It should output encoder hidden states:
         # enc_hiddens: (B, T_src, 2H) (because bidirectional)
@@ -271,7 +273,7 @@ class DotProductAttention(nn.Module):
         # Because the encoder states have dimension 2H while the decoder state has
         # dimension H, we first project encoder states to dimension H so that the dot
         # product is well-defined.
-        enc_hiddens_proj = self._proj(enc_hiddens) # (B, S, N)
+        enc_hiddens_proj = self._proj(enc_hiddens)  # (B, S, N)
 
         # 2. All T x S dot products in one bmm: (B, T, H) @ (B, H, S) -> (B, T, S)
         scores = torch.bmm(dec_h, enc_hiddens_proj.transpose(1, 2))
@@ -281,7 +283,8 @@ class DotProductAttention(nn.Module):
         S = enc_hiddens.size(1)  # since enc_hiddens has shape (B, T_src, 2H)
         mask = (
             torch.arange(S, device=enc_hiddens.device).unsqueeze(0)
-            >= src_lens.to(enc_hiddens.device).unsqueeze(1))  # (B, S)
+            >= src_lens.to(enc_hiddens.device).unsqueeze(1)
+        )  # (B, S)
         scores = scores.masked_fill(mask.unsqueeze(1), float("-inf"))
 
         # normalize these scores with a softmax to obtain attention weights over the
@@ -289,9 +292,10 @@ class DotProductAttention(nn.Module):
         attn = F.softmax(scores, dim=-1)
 
         # compute a context vector as a weighted sum of encoder states.
-        contexts = torch.bmm(attn, enc_hiddens) # (B, T, 2H)
+        contexts = torch.bmm(attn, enc_hiddens)  # (B, T, 2H)
 
-        return contexts.squeeze(1) if single_step else contexts # (B, T, 2H) or (B, 2H)
+        return contexts.squeeze(1) if single_step else contexts  # (B, T, 2H) or (B, 2H)
+
 
 # <<< CELL: ULxOg2cHujEy
 
@@ -303,6 +307,7 @@ initial cell state. Our encoder is a bidirectional LSTM, so its final states com
 two directions (forward and backward). The decoder, however, is a unidirectional LSTM 
 and therefore expects a single initial hidden/cell state.
 """
+
 
 class DecoderInit(nn.Module):
     """
@@ -348,6 +353,8 @@ During training we use teacher forcing:
 Before decoding begins, the decoder must be provided with an initial hidden state and 
 initial cell state.
 """
+
+
 class Decoder(nn.Module):
     """
     the decoder, which generates the English sentence autoregressively.
@@ -406,6 +413,7 @@ class Decoder(nn.Module):
 
         return attn_vecs  # (B, T_tgt - 1, H)
 
+
 # <<< CELL: Fty4zSN4uuZ_
 
 
@@ -418,6 +426,7 @@ class OutputProjection(nn.Module):
     - to target vocabulary size |V_tgt|
     This produces logits (unnormalized scores) of shape (B, T_tgt-1, |V_tgt|).
     """
+
     def __init__(self, hidden_dim, tgt_vocab_size):
         super().__init__()
         # TODO: Implement
@@ -447,22 +456,25 @@ class Seq2SeqNMT(nn.Module):
         self.out_proj = out_proj
 
     def forward(self, src_pad, src_lens, tgt_pad):
-
-        # 1. Encode the source sentence using the encoder to obtain encoder hidden states.
+        # 1. Encode the source sentence using the encoder to obtain encoder hidden
+        # states.
         enc_hiddens, (h_n, c_n) = self.encoder(src_pad, src_lens)
 
-        # 2. Use the final encoder states to initialize the decoder's hidden and cell states.
+        # 2. Use the final encoder states to initialize the decoder's hidden and cell
+        # states.
         dec_init_state = self.dec_init(h_n, c_n)
 
         # 3. Run the decoder with attention over the encoder states.
         attn_vecs = self.decoder(tgt_pad, dec_init_state, enc_hiddens, src_lens)
 
-        # 4. Apply the output projection to map decoder representations to vocabulary logits.
+        # 4. Apply the output projection to map decoder representations to vocabulary
+        # logits.
         logits = self.out_proj(attn_vecs)
 
         # The model’s forward method returns the unnormalized logits for all target
         # positions, which will later be used to compute the training loss.
         return logits
+
 
 # <<< CELL: yRaWbKbswAiw
 
@@ -487,8 +499,8 @@ def prepare_data(
     batch_size=16,
     verify=True,
 ):
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")
-    os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
+    # os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    # os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
     from datasets import load_dataset
 
     print("Loading datasets...")
@@ -567,66 +579,7 @@ def prepare_data(
 
 
 # ---------------------------------------------------------------------------
-def train(
-    train_loader: DataLoader,
-    seq2seq_model: Seq2SeqNMT,
-    optimizer: Adam,
-    loss_fn,
-    tgt_pad_idx,
-    batch_size,
-    clip,
-):
 
-    # Ensure dropout layers are in train mode
-    seq2seq_model.train()
-
-    # Move tensors to the correct device
-    # input_variable = input_variable.to(device)
-    # target_variable = target_variable.to(device)
-    # mask = mask.to(device)
-    # lengths = lengths.to("cpu")  # required by pack_padded_sequence
-
-    # Initialize variables
-    losses = []
-    total_loss = 0
-    total_tokens = 0
-
-    with tqdm(total = len(train_loader) , file=sys.stdout) as pbar:
-        for src_pad, src_lens, tgt_pad, tgt_lens in train_loader:
-
-            src_pad, src_lens = src_pad.to(device), src_lens.to(device)
-            tgt_pad, tgt_lens = tgt_pad.to(device), tgt_lens.to(device)
-
-            # **Sequence of Operations**
-            # Forward pass the input batch through the encoder + decoder.
-            logits = seq2seq_model(src_pad, src_lens, tgt_pad)
-            targets = tgt_pad[:, 1:]
-
-            # Zero gradients
-            optimizer.zero_grad()
-
-            # Compute and accumulate masked loss.
-            loss = loss_fn(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
-            n_tokens = (targets != tgt_pad_idx).sum().item()
-            total_loss += loss.item() * n_tokens
-            total_tokens += n_tokens
-
-            #TODO: loss.to(device)?!
-
-            # 5. Backpropagate gradients.
-            loss.backward()
-
-            # 6. Clip gradients.
-            _ = nn.utils.clip_grad_norm_(seq2seq_model.parameters(), clip)
-
-            # 7. Adjust model weights.
-            optimizer.step()
-
-            losses.append(loss.item())
-            # n_totals += n_total
-            pbar.update(1); pbar.set_description(f"train loss={losses[-1]:.3f}%")
-
-    return total_loss // total_tokens
 # Entry Point — Hit Run / Debug on this file directly!
 # ---------------------------------------------------------------------------
 
@@ -641,7 +594,7 @@ def main():
     # TODO: Implement
 
     EPOCHS = 25
-    hidden_size = 256   # 500
+    hidden_size = 256  # 500
     dropout = 0.1
     BATCHS_PER_EPOCH = 64
 
@@ -659,7 +612,13 @@ def main():
 
     print('Building encoder and decoder ...')
     # Initialize encoder & decoder models
-    encoder = EncoderBiLSTM(src_vocab_size, hidden_size, hidden_size, src_pad_idx, dropout)
+    encoder = EncoderBiLSTM(
+        src_vocab_size,
+        hidden_size,
+        hidden_size,
+        src_pad_idx,
+        dropout,
+    )
     decoder = Decoder(tgt_vocab_size, hidden_size, hidden_size, tgt_pad_idx, dropout)
     decoder_init = DecoderInit(hidden_size)
     out_proj = OutputProjection(hidden_size, tgt_vocab_size)
@@ -705,20 +664,95 @@ def main():
         val_losses.append(val_loss)
 
         # Return average loss per non-pad token
-        print(train_loss, val_loss)
+        print(
+            f"Epoch {epoch + 1:02d} | train loss: {train_loss:.4f} | val loss: "
+            f"{val_loss:.4f}",
+        )
 
-    # <<< CELL: anHH0EC7xs0K
+    # Plot training and validation loss curves on the same graph
+    epochs_range = range(1, EPOCHS + 1)
+    plt.figure(figsize=(8, 5))
+    plt.plot(epochs_range, train_losses, marker="o", label="Train Loss")
+    plt.plot(epochs_range, val_losses, marker="s", label="Validation Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Average Cross-Entropy Loss per Token")
+    plt.title("NMT Training vs. Validation Loss")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig("q2_loss_curves.png", dpi=150)
+    plt.show()
 
-    # >>> CELL: Bd8Fg-MhmGAB (BLEU Evaluation)
-    # TODO: Implement
-    # <<< CELL: Bd8Fg-MhmGAB
+
+def train(
+    train_loader: DataLoader,
+    seq2seq_model: Seq2SeqNMT,
+    optimizer: Adam,
+    loss_fn,
+    tgt_pad_idx,
+    batch_size,
+    clip,
+):
+
+    # Ensure dropout layers are in train mode
+    seq2seq_model.train()
+
+    # Move tensors to the correct device
+    # input_variable = input_variable.to(device)
+    # target_variable = target_variable.to(device)
+    # mask = mask.to(device)
+    # lengths = lengths.to("cpu")  # required by pack_padded_sequence
+
+    # Initialize variables
+    losses = []
+    total_loss = 0
+    total_tokens = 0
+
+    with tqdm(total=len(train_loader), file=sys.stdout) as pbar:
+        for src_pad, src_lens, tgt_pad, tgt_lens in train_loader:
+
+            src_pad, src_lens = src_pad.to(device), src_lens.to(device)
+            tgt_pad, tgt_lens = tgt_pad.to(device), tgt_lens.to(device)
+
+            # **Sequence of Operations**
+            # Forward pass the input batch through the encoder + decoder.
+            logits = seq2seq_model(src_pad, src_lens, tgt_pad)
+            targets = tgt_pad[:, 1:]
+
+            # Zero gradients
+            optimizer.zero_grad()
+
+            # Compute and accumulate masked loss.
+            loss = loss_fn(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
+            n_tokens = (targets != tgt_pad_idx).sum().item()
+            total_loss += loss.item() * n_tokens
+            total_tokens += n_tokens
+
+            # TODO: loss.to(device)?!
+
+            # 5. Backpropagate gradients.
+            loss.backward()
+
+            # 6. Clip gradients.
+            _ = nn.utils.clip_grad_norm_(seq2seq_model.parameters(), clip)
+
+            # 7. Adjust model weights.
+            optimizer.step()
+
+            losses.append(loss.item())
+            # n_totals += n_total
+            pbar.update(1);
+            pbar.set_description(f"train loss={losses[-1]:.3f}%")
+
+    return total_loss / total_tokens
 
 
 def evaluate(
     seq2seq_model: Seq2SeqNMT,
     loss_fn: CrossEntropyLoss,
     val_loader: DataLoader,
-    tgt_pad_idx):
+    tgt_pad_idx,
+):
     """
     Evaluate a single input sentence using greedy decoding.
     Out-of-vocabulary words are mapped to UNK_token.
@@ -739,19 +773,43 @@ def evaluate(
 
             with torch.no_grad():
                 logits = seq2seq_model(src_pad, src_lens, tgt_pad)
-
-            S, B, V = logits.shape
-            targets = tgt_pad.view(-1, B)
-
-            loss = loss_fn(logits, targets)
+                targets = tgt_pad[:, 1:]
+                loss = loss_fn(
+                    logits.reshape(-1, logits.size(-1)),
+                    targets.reshape(-1),
+                )
 
             n_tokens = (targets != tgt_pad_idx).sum().item()
             total_loss += loss.item() * n_tokens
             total_tokens += n_tokens
 
-            pbar.update(); pbar.set_description(f"eval loss={loss.item():.3f}%")
+            pbar.update();
+            pbar.set_description(f"eval loss={loss.item():.3f}%")
 
     return total_loss / total_tokens
+
+    # <<< CELL: anHH0EC7xs0K
+
+    # >>> CELL: Bd8Fg-MhmGAB (BLEU Evaluation)
+    # TODO: Implement
+    """
+    How BLEU is computed in this question
+
+    1.  The trained model is used to decode full translations for each source sentence 
+        in the test set, using an autoregressive decoding strategy. For this part, use 
+        beam search.
+    2.  For each test example, the generated translation is treated as the hypothesis, 
+        and the ground-truth English sentence is treated as the reference.
+    3.  The BLEU score is computed over the entire test set (corpus-level BLEU), 
+    and the 
+        final BLEU score is reported.
+    4.  Implement a BLEU evaluation routine that decodes translations for the test set 
+        using beam search and computes the corpus-level BLEU score against the 
+        reference 
+        translations.
+    """
+    # <<< CELL: Bd8Fg-MhmGAB
+
 
 if __name__ == "__main__":
     main()
