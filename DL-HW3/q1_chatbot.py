@@ -634,7 +634,7 @@ def trainIters(
         if iteration % print_every == 0:
             print_loss_avg = print_loss / print_every
             print(
-                f"Iteration: {iteration}; Percent complete: "
+                f"Iteration: {iteration} / {n_iteration}; Percent complete: "
                 f"{iteration / n_iteration * 100:.1f}%; Average loss: "
                 f"{print_loss_avg:.4f}",
             )
@@ -904,7 +904,7 @@ def main(run_training=True, run_chat=False, run_beam_chat=False):
         learning_rate = 0.0001
         decoder_learning_ratio = 5.0
         n_iteration = 4000
-        print_every = 1
+        print_every = 100
         save_every = 500
 
         # Ensure dropout layers are in train mode

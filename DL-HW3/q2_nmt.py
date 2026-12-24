@@ -194,7 +194,7 @@ class EncoderBiLSTM(nn.Module):
         An embedding layer that maps token indices to vectors:
          * input: (B, T_src) integer token ids
          * output: (B, T_src, E) embeddings
-        Make sure the <pad> token uses padding_idx so it does not get trained as a 
+        Make sure the <pad> token uses padding_idx so it does not get trained as a
         normal token."""
         self._embedding = nn.Embedding(src_vocab_size, emb_dim, padding_idx=pad_idx)
 
@@ -233,7 +233,7 @@ class EncoderBiLSTM(nn.Module):
         enc_hiddens, _ = pad_packed_sequence(packed_outputs, batch_first=True)
         enc_hiddens = self._dropout(enc_hiddens)
 
-        """Forward output:        
+        """Forward output:
         enc_hiddens: (B, T_src, 2H)
         raw final states (h_n, c_n) from the BiLSTM:
         each of shape (2, B, H) (forward + backward)
@@ -302,9 +302,9 @@ class DotProductAttention(nn.Module):
 
 # >>> CELL: wG5tH0Wn6fLG (DecoderInit)
 """
-Before decoding begins, the decoder must be provided with an initial hidden state and 
-initial cell state. Our encoder is a bidirectional LSTM, so its final states come from 
-two directions (forward and backward). The decoder, however, is a unidirectional LSTM 
+Before decoding begins, the decoder must be provided with an initial hidden state and
+initial cell state. Our encoder is a bidirectional LSTM, so its final states come from
+two directions (forward and backward). The decoder, however, is a unidirectional LSTM
 and therefore expects a single initial hidden/cell state.
 """
 
@@ -350,7 +350,7 @@ During training we use teacher forcing:
  - the decoder input at time t is the ground-truth target token at time t
  - the model predicts the token at time t+1
  
-Before decoding begins, the decoder must be provided with an initial hidden state and 
+Before decoding begins, the decoder must be provided with an initial hidden state and
 initial cell state.
 """
 
@@ -362,7 +362,8 @@ class Decoder(nn.Module):
 
     def __init__(self, tgt_vocab_size, emb_dim, hidden_dim, pad_idx, dropout=0.1):
         # TODO: Implement
-
+        # TODO: do i need biases for all?!
+        # TODO: check number of layers for all!
         super().__init__()
 
         self.combine = nn.Linear(3 * hidden_dim, hidden_dim)
@@ -628,66 +629,108 @@ def main():
     loss_fn = nn.CrossEntropyLoss(ignore_index=tgt_pad_idx)
 
     """
-    The model is trained for 25 EPOCHS using the Adam optimizer. 
-    The training objective is token-level cross-entropy loss, computed over the target 
-    sequence under teacher forcing. Padding tokens (<pad>) do not correspond to real 
-    words and are therefore ignored when computing the loss.   
+    The model is trained for 25 EPOCHS using the Adam optimizer.
+    The training objective is token-level cross-entropy loss, computed over the target
+    sequence under teacher forcing. Padding tokens (<pad>) do not correspond to real
+    words and are therefore ignored when computing the loss.
 
-    We record:    
-     * the average training loss per token
-     * the average validation loss per token
-    Monitoring both quantities allows us to track learning progress and identify 
+    We record:
+      * the average training loss per token
+      * the average validation loss per token
+    Monitoring both quantities allows us to track learning progress and identify
     potential overfitting.
 
-    Finally, we plot the training and validation loss curves as a function of epoch. 
+    Finally, we plot the training and validation loss curves as a function of epoch.
     Both curves should appear on the same graph for comparison.
     """
-    for epoch in range(EPOCHS):
 
-        print(f"=== EPOCH {epoch + 1} / {EPOCHS} ===")
-
-        train_loss = train(
-            train_loader,
-            seq2seq_model,
-            optimizer,
-            loss_fn,
-            tgt_pad_idx,
-            BATCHS_PER_EPOCH,
-            clip,
-        )
-
-        train_losses.append(train_loss)
-
-        # After each training epoch, the model is evaluated on a held-out validation
-        # set (without updating parameters).
-        val_loss = evaluate(seq2seq_model, loss_fn, val_loader, tgt_pad_idx)
-        val_losses.append(val_loss)
-
-        # Return average loss per non-pad token
-        print(
-            f"Epoch {epoch + 1:02d} | train loss: {train_loss:.4f} | val loss: "
-            f"{val_loss:.4f}",
-        )
-
-    # Plot training and validation loss curves on the same graph
-    epochs_range = range(1, EPOCHS + 1)
-    plt.figure(figsize=(8, 5))
-    plt.plot(epochs_range, train_losses, marker="o", label="Train Loss")
-    plt.plot(epochs_range, val_losses, marker="s", label="Validation Loss")
-    plt.xlabel("Epoch")
-    plt.ylabel("Average Cross-Entropy Loss per Token")
-    plt.title("NMT Training vs. Validation Loss")
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    plt.savefig("q2_loss_curves.png", dpi=150)
-    plt.show()
+    ckpt_path = "best_nmt.pt"
 
 
-def train(
+    if os.path.exists(ckpt_path):
+        seq2seq_model = load_nmt_checkpoint(ckpt_path, pt_vocab, en_vocab, device)
+    else:
+        print("No checkpoint found at '{}'. Running training".format(ckpt_path))
+        for epoch in range(EPOCHS):
+
+            print(f"=== EPOCH {epoch + 1} / {EPOCHS} ===")
+
+            train_loss = train_seq2seq(
+                train_loader,
+                seq2seq_model,
+                optimizer,
+                loss_fn,
+                tgt_pad_idx,
+                BATCHS_PER_EPOCH,
+                clip,
+            )
+
+            train_losses.append(train_loss)
+
+            # After each training epoch, the model is evaluated on a held-out validation
+            # set (without updating parameters).
+            val_loss = evaluate(seq2seq_model, loss_fn, val_loader, tgt_pad_idx)
+            val_losses.append(val_loss)
+
+            # Return average loss per non-pad token
+            print(
+                f"Epoch {epoch + 1:02d} | train loss: {train_loss:.4f} | val loss: "
+                f"{val_loss:.4f}",
+            )
+
+        # Plot training and validation loss curves on the same graph
+        epochs_range = range(1, EPOCHS + 1)
+        plt.figure(figsize=(8, 5))
+        plt.plot(epochs_range, train_losses, marker="o", label="Train Loss")
+        plt.plot(epochs_range, val_losses, marker="s", label="Validation Loss")
+        plt.xlabel("Epoch")
+        plt.ylabel("Average Cross-Entropy Loss per Token")
+        plt.title("NMT Training vs. Validation Loss")
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plt.savefig("q2_loss_curves.png", dpi=150)
+        plt.show()
+
+    evaluate_bleu(seq2seq_model, test_pt, test_en)
+    # <<< CELL: anHH0EC7xs0K
+
+
+
+
+# >>> CELL: q2_train_eval_fns (Train & Eval Functions)
+def load_nmt_checkpoint(ckpt_path, pt_vocab, en_vocab, device):
+    """Load a saved Seq2SeqNMT checkpoint and restore its vocabularies."""
+    print(f"Loading model from checkpoint '{ckpt_path}'")
+    ckpt = torch.load(ckpt_path, map_location=device)
+
+    # 1. Restore the exact vocabularies saved in the checkpoint
+    pt_vocab.stoi = ckpt["pt_stoi"]
+    pt_vocab.itos = ckpt["pt_itos"]
+    en_vocab.stoi = ckpt["en_stoi"]
+    en_vocab.itos = ckpt["en_itos"]
+
+    # 2. Rebuild the model with the checkpoint's dimensions
+    hidden_size = ckpt["hidden_size"]
+    dropout = ckpt["dropout"]
+    src_pad_idx = pt_vocab.stoi[PAD_TOKEN]
+    tgt_pad_idx = en_vocab.stoi[PAD_TOKEN]
+
+    encoder = EncoderBiLSTM(len(pt_vocab), hidden_size, hidden_size, src_pad_idx, dropout)
+    decoder = Decoder(len(en_vocab), hidden_size, hidden_size, tgt_pad_idx, dropout)
+    decoder_init = DecoderInit(hidden_size)
+    out_proj = OutputProjection(hidden_size, len(en_vocab))
+
+    model = Seq2SeqNMT(encoder, decoder, decoder_init, out_proj).to(device)
+    model.load_state_dict(ckpt["model_state_dict"])
+    model.eval()
+    return model
+
+
+def train_seq2seq(
     train_loader: DataLoader,
     seq2seq_model: Seq2SeqNMT,
-    optimizer: Adam,
+    optimizer: optim.Adam,
     loss_fn,
     tgt_pad_idx,
     batch_size,
@@ -741,15 +784,15 @@ def train(
 
             losses.append(loss.item())
             # n_totals += n_total
-            pbar.update(1);
-            pbar.set_description(f"train loss={losses[-1]:.3f}%")
+            pbar.update(1)
+            pbar.set_description(f"train loss={losses[-1]:.3f}")
 
     return total_loss / total_tokens
 
 
 def evaluate(
     seq2seq_model: Seq2SeqNMT,
-    loss_fn: CrossEntropyLoss,
+    loss_fn: nn.CrossEntropyLoss,
     val_loader: DataLoader,
     tgt_pad_idx,
 ):
@@ -783,32 +826,98 @@ def evaluate(
             total_loss += loss.item() * n_tokens
             total_tokens += n_tokens
 
-            pbar.update();
-            pbar.set_description(f"eval loss={loss.item():.3f}%")
+            pbar.update(1)
+            pbar.set_description(f"eval loss={loss.item():.3f}")
 
     return total_loss / total_tokens
+# <<< CELL: q2_train_eval_fns
 
-    # <<< CELL: anHH0EC7xs0K
 
-    # >>> CELL: Bd8Fg-MhmGAB (BLEU Evaluation)
-    # TODO: Implement
-    """
-    How BLEU is computed in this question
+# >>> CELL: q2_nmt_beam_search (NMTBeamSearchDecoder)
+class NMTBeamSearchDecoder(nn.Module):
+    def __init__(self, model, bos_idx, eos_idx, beam_size=5):
+        super().__init__()
+        self.model = model
+        self.bos_idx = bos_idx
+        self.eos_idx = eos_idx
+        self.beam_size = beam_size
 
-    1.  The trained model is used to decode full translations for each source sentence 
-        in the test set, using an autoregressive decoding strategy. For this part, use 
-        beam search.
-    2.  For each test example, the generated translation is treated as the hypothesis, 
-        and the ground-truth English sentence is treated as the reference.
-    3.  The BLEU score is computed over the entire test set (corpus-level BLEU), 
-    and the 
-        final BLEU score is reported.
-    4.  Implement a BLEU evaluation routine that decodes translations for the test set 
-        using beam search and computes the corpus-level BLEU score against the 
-        reference 
-        translations.
-    """
-    # <<< CELL: Bd8Fg-MhmGAB
+    @torch.no_grad()
+    def forward(self, src_tensor, src_lens, enc_hiddens, enc_last, max_length=50):
+        self.model.eval()
+        h_n, c_n = enc_last
+        h0, c0 = self.model.dec_init(h_n, c_n)
+        init_state = (h0.unsqueeze(0), c0.unsqueeze(0))
+
+        beams = [([self.bos_idx], [], init_state)]
+        completed = []
+
+        for _ in range(max_length):
+            candidates = []
+            for tokens, scores, state in beams:
+                inp = torch.tensor([[tokens[-1]]], device=src_tensor.device, dtype=torch.long)
+                emb = self.model.decoder._embedding(inp)                               # (1, 1, E)
+                dec_h, next_state = self.model.decoder._lstm(emb, state)               # (1, 1, H)
+                ctx = self.model.decoder._att(dec_h, enc_hiddens, src_lens)            # (1, 1, 2H)
+                attn_vec = torch.tanh(self.model.decoder.combine(torch.cat([dec_h, ctx], dim=-1)))
+                log_probs = F.log_softmax(self.model.out_proj(attn_vec).squeeze(0).squeeze(0), dim=-1)
+
+                top_lp, top_idx = torch.topk(log_probs, self.beam_size)
+                for lp, idx in zip(top_lp.tolist(), top_idx.tolist()):
+                    candidates.append((tokens + [idx], scores + [lp], next_state))
+
+            if not candidates:
+                break
+
+            candidates.sort(key=lambda b: sum(b[1]) / len(b[1]), reverse=True)
+            beams = []
+            for cand in candidates[:self.beam_size]:
+                (completed if cand[0][-1] == self.eos_idx else beams).append(cand)
+
+        best_tokens, best_scores, _ = max(completed or beams, key=lambda b: sum(b[1]) / len(b[1]))
+        return best_tokens[1:], best_scores
+# <<< CELL: q2_nmt_beam_search
+
+
+def evaluate_bleu(model, test_pt, test_en, beam_size=4, max_length=64, num_samples=5):
+    model.eval()
+    hypotheses = []
+    references = [test_en]
+
+    searcher = NMTBeamSearchDecoder(
+        model,
+        en_vocab.stoi[BOS_TOKEN],
+        en_vocab.stoi[EOS_TOKEN],
+        beam_size=beam_size,
+    ).to(device)
+    searcher.eval()
+
+    with torch.no_grad():
+        for src_pt in tqdm(test_pt, desc="Decoding test set", file=sys.stdout):
+            src_ids = pt_vocab.encode(src_pt)
+            if not src_ids:
+                hypotheses.append("")
+                continue
+
+            src_tensor = torch.tensor([src_ids], dtype=torch.long, device=device)  # (1, T_src)
+            src_lens = torch.tensor([len(src_ids)], dtype=torch.long)              # (1,)
+
+            enc_hiddens, (h_n, c_n) = model.encoder(src_tensor, src_lens)
+            tokens, _ = searcher(src_tensor, src_lens, enc_hiddens, (h_n, c_n), max_length=max_length)
+            hypotheses.append(en_vocab.decode(tokens))
+
+    import sacrebleu
+    bleu = sacrebleu.corpus_bleu(hypotheses, references)
+
+    print("\n--- Sample Translations ---")
+    for i in range(min(num_samples, len(test_pt))):
+        print(f"PT : {test_pt[i]}")
+        print(f"REF: {test_en[i]}")
+        print(f"HYP: {hypotheses[i]}")
+        print("-" * 60)
+
+    print(f"\nTest Corpus BLEU: {bleu.score:.2f}")
+    return bleu.score
 
 
 if __name__ == "__main__":
