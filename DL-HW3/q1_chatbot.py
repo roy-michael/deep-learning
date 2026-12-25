@@ -330,7 +330,7 @@ def batch2TrainData(voc, pair_batch):
 # >>> CELL: EtkW86wKlI9V (EncoderRNN)
 class EncoderRNN(nn.Module):
     def __init__(self, hidden_size, embedding, n_layers=1, dropout=0):
-        # TODO: Implement
+        # Implement
         super().__init__()
 
         dropout = (0 if n_layers == 1 else dropout)
@@ -348,7 +348,7 @@ class EncoderRNN(nn.Module):
         )
 
     def forward(self, input_seq, input_lengths, hidden=None):
-        # TODO: Implement
+        # Implement
 
         embedded_input_seq = self._embedding(input_seq)
         packed_sequence = pack_padded_sequence(embedded_input_seq, input_lengths.cpu())

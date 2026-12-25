@@ -5,24 +5,16 @@ When ready, run `sync_to_notebook.py` to sync marked `# >>> CELL: ...` blocks
 back into the matching cells of `DL-HW3.ipynb`.
 """
 
-import math
 import os
-import random
-import re
-import time
 from collections import Counter
-from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
-import sys
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import optim
-from torch.nn import CrossEntropyLoss
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence, pad_sequence
-from torch.optim import Adam
 from torch.utils.data import DataLoader, Dataset, Sampler
 from tqdm.auto import tqdm
 
@@ -184,26 +176,20 @@ class EncoderBiLSTM(nn.Module):
     """
 
     def __init__(self, src_vocab_size, emb_dim, hidden_dim, pad_idx, dropout=0.1):
-        # TODO: Implement
+        # Implement
 
         super().__init__()
 
-        """layers:"""
+        # * layers:*
 
-        """Source embedding:
-        An embedding layer that maps token indices to vectors:
-         * input: (B, T_src) integer token ids
-         * output: (B, T_src, E) embeddings
-        Make sure the <pad> token uses padding_idx so it does not get trained as a
-        normal token."""
+        # Source embedding: An embedding layer that maps token indices to vectors.
+        # Make sure the <pad> token uses padding_idx so it does not get trained as a normal token.
         self._embedding = nn.Embedding(src_vocab_size, emb_dim, padding_idx=pad_idx)
 
-        # Bidirectional LSTM: A 1-layer bidirectional LSTM that processes the
-        # embedded sequence.
+        # Bidirectional LSTM: A 1-layer bidirectional LSTM that processes the embedded sequence.
         self._lstm = nn.LSTM(emb_dim, hidden_dim, bidirectional=True, batch_first=True)
 
-        """Dropout:
-        Apply dropout to embeddings (and/or to the LSTM outputs) for regularization."""
+        # Dropout: Apply dropout to embeddings (and/or to the LSTM outputs) for regularization.
         self._dropout = nn.Dropout(p=dropout)
 
     def forward(self, src_pad, src_lens):
@@ -213,11 +199,10 @@ class EncoderBiLSTM(nn.Module):
             src_lens: true lengths of shape (B,)
         """
 
-        # TODO: Implement
+        # Implement
         embedded_input = self._dropout(self._embedding(src_pad))
 
-        # Use packed sequences (with src_lens) so the LSTM does not waste computation
-        # on padding.
+        # Use packed sequences (with src_lens) so the LSTM does not waste computation on padding.
         packed_sequence = pack_padded_sequence(
             embedded_input,
             src_lens.cpu(),
@@ -233,14 +218,10 @@ class EncoderBiLSTM(nn.Module):
         enc_hiddens, _ = pad_packed_sequence(packed_outputs, batch_first=True)
         enc_hiddens = self._dropout(enc_hiddens)
 
-        """Forward output:
-        enc_hiddens: (B, T_src, 2H)
-        raw final states (h_n, c_n) from the BiLSTM:
-        each of shape (2, B, H) (forward + backward)
-        """
-
+        # Forward output:
+        # enc_hiddens: (B, T_src, 2H)
+        # raw final states (h_n, c_n) from the BiLSTM: each of shape (2, B, H) (forward + backward)
         return enc_hiddens, (h_n, c_n)
-
 
 # <<< CELL: vTyAkF0jo-Ue
 
@@ -253,16 +234,15 @@ class DotProductAttention(nn.Module):
     """
 
     def __init__(self, hidden_dim):
-        # TODO: Implement
+        # Implement
         super().__init__()
         self._proj = nn.Linear(hidden_dim * 2, hidden_dim)
 
     def forward(self, dec_h, enc_hiddens, src_lens):
-        # TODO: Implement
-        """At each decoding timestep, the decoder has a hidden state h_t of shape (B,
-        H).
-        The encoder produced a sequence of hidden states enc_hiddens of shape (B,
-        T_src, 2H).
+        # Implement
+        """
+        At each decoding timestep, the decoder has a hidden state h_t of shape (B, H).
+        The encoder produced a sequence of hidden states enc_hiddens of shape (B, T_src, 2H).
         """
 
         # vectorizing it to speed things up
@@ -295,20 +275,10 @@ class DotProductAttention(nn.Module):
         contexts = torch.bmm(attn, enc_hiddens)  # (B, T, 2H)
 
         return contexts.squeeze(1) if single_step else contexts  # (B, T, 2H) or (B, 2H)
-
-
 # <<< CELL: ULxOg2cHujEy
 
 
 # >>> CELL: wG5tH0Wn6fLG (DecoderInit)
-"""
-Before decoding begins, the decoder must be provided with an initial hidden state and
-initial cell state. Our encoder is a bidirectional LSTM, so its final states come from
-two directions (forward and backward). The decoder, however, is a unidirectional LSTM
-and therefore expects a single initial hidden/cell state.
-"""
-
-
 class DecoderInit(nn.Module):
     """
     Projects final BiLSTM encoder states -> initial UniLSTM decoder states.
@@ -320,14 +290,14 @@ class DecoderInit(nn.Module):
     """
 
     def __init__(self, hidden_dim):
-        # TODO: Implement
+        # Implement
         super().__init__()
 
         self._h_proj = nn.Linear(2 * hidden_dim, hidden_dim)
         self._c_proj = nn.Linear(2 * hidden_dim, hidden_dim)
 
     def forward(self, h_n, c_n):
-        # TODO: Implement
+        # Implement
         # the encoder’s final forward and backward states
 
         # Concatenates them into a (B, 2H) vector
@@ -335,11 +305,10 @@ class DecoderInit(nn.Module):
         c_cat = torch.cat([c_n[0], c_n[1]], dim=1)  # (B, 2H)
 
         # Projects them to (B, H) to obtain the decoder’s initial hidden and cell states
-        h0_dec = self._h_proj(h_cat)  # (B, H)  (optionally wrapped in torch.tanh)
+        h0_dec = self._h_proj(h_cat)  # (B, H)
         c0_dec = self._c_proj(c_cat)  # (B, H)
 
         return h0_dec, c0_dec
-
 
 # <<< CELL: wG5tH0Wn6fLG
 
@@ -361,9 +330,7 @@ class Decoder(nn.Module):
     """
 
     def __init__(self, tgt_vocab_size, emb_dim, hidden_dim, pad_idx, dropout=0.1):
-        # TODO: Implement
-        # TODO: do i need biases for all?!
-        # TODO: check number of layers for all!
+        # Implement
         super().__init__()
 
         self.combine = nn.Linear(3 * hidden_dim, hidden_dim)
@@ -388,10 +355,9 @@ class Decoder(nn.Module):
         returns:
           attn_vecs: (B, T_tgt-1, H)
         """
-        # TODO: Implement
-        """
-        Once initialized, decoding proceeds as follows:
-        """
+        # Implement
+        # Once initialized, decoding proceeds as follows:
+
         # Embed the input target tokens (excluding the last token).
         embeddings = self._dropout(self._embedding(tgt_pad[:, :-1]))
 
@@ -399,21 +365,11 @@ class Decoder(nn.Module):
         h0, c0 = dec_init_state
         dec_hiddens, _ = self._lstm(embeddings, (h0.unsqueeze(0), c0.unsqueeze(0)))
 
-        # Use attention to compute a context vector from the encoder hidden states.
-        # attn_vecs = []
-        # for t in range(dec_hiddens.size(1)):
-        #     h_t = dec_hiddens[:, t, :]  # (B, H)
-        #     context_t = self._att(h_t, enc_hiddens, src_lens)  # (B, 2H)
-        #     combined = torch.cat([h_t, context_t], dim=1)  # (B, 3H)
-        #     attn_t = self._dropout(torch.tanh(self.combine(combined)))  # (B, H)
-        #     attn_vecs.append(attn_t)
-
         contexts = self._att(dec_hiddens, enc_hiddens, src_lens)  # (B, T, 2H)
         combined = torch.cat([dec_hiddens, contexts], dim=-1)  # (B, T, 3H)
         attn_vecs = self._dropout(torch.tanh(self.combine(combined)))  # (B, T, H)
 
         return attn_vecs  # (B, T_tgt - 1, H)
-
 
 # <<< CELL: Fty4zSN4uuZ_
 
@@ -430,7 +386,7 @@ class OutputProjection(nn.Module):
 
     def __init__(self, hidden_dim, tgt_vocab_size):
         super().__init__()
-        # TODO: Implement
+        # Implement
 
         self._proj = nn.Linear(hidden_dim, tgt_vocab_size)
 
@@ -457,12 +413,10 @@ class Seq2SeqNMT(nn.Module):
         self.out_proj = out_proj
 
     def forward(self, src_pad, src_lens, tgt_pad):
-        # 1. Encode the source sentence using the encoder to obtain encoder hidden
-        # states.
+        # 1. Encode the source sentence using the encoder to obtain encoder hidden states.
         enc_hiddens, (h_n, c_n) = self.encoder(src_pad, src_lens)
 
-        # 2. Use the final encoder states to initialize the decoder's hidden and cell
-        # states.
+        # 2. Use the final encoder states to initialize the decoder's hidden and cell states.
         dec_init_state = self.dec_init(h_n, c_n)
 
         # 3. Run the decoder with attention over the encoder states.
@@ -561,11 +515,13 @@ def prepare_data(
         train_dataset,
         batch_sampler=train_sampler,
         collate_fn=collate_fn,
+        pin_memory=USE_CUDA,
     )
     val_loader = DataLoader(
         val_dataset,
         batch_sampler=val_sampler,
         collate_fn=collate_fn,
+        pin_memory=USE_CUDA,
     )
 
     if verify:
@@ -584,6 +540,7 @@ def prepare_data(
 # Entry Point — Hit Run / Debug on this file directly!
 # ---------------------------------------------------------------------------
 
+import sys
 
 def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -592,7 +549,7 @@ def main():
     train_loader, val_loader, (test_pt, test_en) = prepare_data(batch_size=64)
 
     # >>> CELL: anHH0EC7xs0K (Training)
-    # TODO: Implement
+    # Implement
 
     EPOCHS = 25
     hidden_size = 256  # 500
@@ -661,7 +618,6 @@ def main():
                 optimizer,
                 loss_fn,
                 tgt_pad_idx,
-                BATCHS_PER_EPOCH,
                 clip,
             )
 
@@ -669,7 +625,7 @@ def main():
 
             # After each training epoch, the model is evaluated on a held-out validation
             # set (without updating parameters).
-            val_loss = evaluate(seq2seq_model, loss_fn, val_loader, tgt_pad_idx)
+            val_loss = evaluate_seq2seq(seq2seq_model, loss_fn, val_loader, tgt_pad_idx)
             val_losses.append(val_loss)
 
             # Return average loss per non-pad token
@@ -691,9 +647,11 @@ def main():
         plt.tight_layout()
         plt.savefig("q2_loss_curves.png", dpi=150)
         plt.show()
-
-    evaluate_bleu(seq2seq_model, test_pt, test_en)
     # <<< CELL: anHH0EC7xs0K
+
+    # >>> CELL: Bd8Fg-MhmGAB (BLEU Evaluation)
+    evaluate_bleu(seq2seq_model, test_pt, test_en)
+    # <<< CELL: Bd8Fg-MhmGAB
 
 
 
@@ -733,18 +691,11 @@ def train_seq2seq(
     optimizer: optim.Adam,
     loss_fn,
     tgt_pad_idx,
-    batch_size,
     clip,
 ):
 
     # Ensure dropout layers are in train mode
     seq2seq_model.train()
-
-    # Move tensors to the correct device
-    # input_variable = input_variable.to(device)
-    # target_variable = target_variable.to(device)
-    # mask = mask.to(device)
-    # lengths = lengths.to("cpu")  # required by pack_padded_sequence
 
     # Initialize variables
     losses = []
@@ -765,13 +716,11 @@ def train_seq2seq(
             # Zero gradients
             optimizer.zero_grad()
 
-            # Compute and accumulate masked loss.
+            # Compute and accumulate masked loss (already on `device`).
             loss = loss_fn(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
             n_tokens = (targets != tgt_pad_idx).sum().item()
             total_loss += loss.item() * n_tokens
             total_tokens += n_tokens
-
-            # TODO: loss.to(device)?!
 
             # 5. Backpropagate gradients.
             loss.backward()
@@ -783,14 +732,14 @@ def train_seq2seq(
             optimizer.step()
 
             losses.append(loss.item())
-            # n_totals += n_total
+            
             pbar.update(1)
             pbar.set_description(f"train loss={losses[-1]:.3f}")
 
     return total_loss / total_tokens
 
 
-def evaluate(
+def evaluate_seq2seq(
     seq2seq_model: Seq2SeqNMT,
     loss_fn: nn.CrossEntropyLoss,
     val_loader: DataLoader,
@@ -876,8 +825,6 @@ class NMTBeamSearchDecoder(nn.Module):
 
         best_tokens, best_scores, _ = max(completed or beams, key=lambda b: sum(b[1]) / len(b[1]))
         return best_tokens[1:], best_scores
-# <<< CELL: q2_nmt_beam_search
-
 
 def evaluate_bleu(model, test_pt, test_en, beam_size=4, max_length=64, num_samples=5):
     model.eval()
@@ -919,6 +866,7 @@ def evaluate_bleu(model, test_pt, test_en, beam_size=4, max_length=64, num_sampl
     print(f"\nTest Corpus BLEU: {bleu.score:.2f}")
     return bleu.score
 
+# <<< CELL: q2_nmt_beam_search
 
 if __name__ == "__main__":
     main()
