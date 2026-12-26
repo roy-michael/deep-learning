@@ -1,0 +1,170 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+
+\title{%
+    \begin{minipage}{0.65\linewidth}
+        \textbf{Deep Learning}\hfill\hfill\hfill\hfill{\large Winter 2026--2027}
+    \end{minipage}\\[0.5em]
+    \large Homework 3 Solutions --- Sequence Models (Questions 3--4)%
+}
+\author{Roy Michael}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\section*{Question 3}
+
+\subsection*{(a)}
+
+\begin{enumerate}
+    \item[(i)] At the first time step, we select the token that maximizes $P(y_1 \mid x)$:
+    \[
+        y_1 = \arg\max_{y_1} P(y_1 \mid x) = A, \quad \text{since } P(y_1 = A \mid x) = 0.40 \text{ is the largest.}
+    \]
+    Conditioning on $y_1 = A$, we select the second token that maximizes $P(y_2 \mid y_1 = A, x)$:
+    \[
+        y_2 = \arg\max_{y_2} P(y_2 \mid y_1 = A, x) = X, \quad \text{since } P(y_2 = X \mid y_1 = A, x) = 0.55 > 0.45.
+    \]
+    Thus, the output sequence obtained using greedy decoding is \textbf{$AX$}, with joint probability:
+    \[
+        P(y = AX \mid x) = P(y_1 = A \mid x) \cdot P(y_2 = X \mid y_1 = A, x) = 0.40 \times 0.55 = \mathbf{0.220}.
+    \]
+
+    \item[(ii)] We want to find
+    \[
+        y^* = \arg\max_{y_1, y_2} P(y_1, y_2 \mid x) = \arg\max_{y_1, y_2} P(y_1 \mid x) P(y_2 \mid y_1, x).
+    \]
+    Since $y_2 = X$ has a higher conditional probability than $y_2 = Y$ for every choice of $y_1$, we only need to compare the sequences ending in $X$:
+    \begin{align*}
+        P(y = AX \mid x) &= 0.40 \times 0.55 = 0.220, \\
+        P(y = BX \mid x) &= 0.35 \times 0.65 = 0.2275, \\
+        P(y = CX \mid x) &= 0.25 \times 0.98 = \mathbf{0.245}.
+    \end{align*}
+    Therefore, the optimal sequence that maximizes the joint probability is \textbf{$CX$}, with probability $\mathbf{0.245}$.
+
+    \item[(iii)] Greedy decoding makes a \textit{locally optimal} choice at each time step without looking ahead at how that choice affects the conditional probabilities of future tokens. In this example, selecting the highest-probability first token ($y_1 = A$ with $0.40$) leads to a weaker second-step probability ($0.55$), yielding a joint probability of $0.220$. In contrast, selecting a less probable first token ($y_1 = C$ with $0.25$) opens up a much higher conditional probability for the second token ($P(y_2 = X \mid y_1 = C, x) = 0.98$), resulting in a higher \textit{globally optimal} joint probability of $0.245$.
+\end{enumerate}
+
+\subsection*{(b)}
+
+\begin{enumerate}
+    \item[(i)]
+    \begin{itemize}
+        \item \textbf{Step 1:} Evaluate all first tokens: $A$ ($0.40$), $B$ ($0.35$), $C$ ($0.25$). Retaining the top $B = 2$ candidates gives:
+        \[
+            \{ A: 0.40,\; B: 0.35 \}.
+        \]
+        \item \textbf{Step 2:} Expand each retained candidate by all possible second tokens:
+        \begin{align*}
+            P(AX \mid x) &= 0.40 \times 0.55 = 0.220, & P(AY \mid x) &= 0.40 \times 0.45 = 0.180, \\
+            P(BX \mid x) &= 0.35 \times 0.65 = 0.2275, & P(BY \mid x) &= 0.35 \times 0.35 = 0.1225.
+        \end{align*}
+        Retaining the top $B = 2$ completed sequences gives $\{ BX: 0.2275,\; AX: 0.220 \}$.
+    \end{itemize}
+    The final output sequence is \textbf{$BX$} (with probability $0.2275$).
+
+    \item[(ii)] The smallest beam width required is \textbf{$B = 3$}. With $B = 2$, the token $y_1 = C$ ($0.25$) is pruned at Step 1 because it has the lowest initial probability, meaning the optimal sequence $CX$ is never considered at Step 2. Only when $B \ge 3$ are all three first-token candidates retained at Step 1, allowing $CX$ ($0.245$) to be found at Step 2.
+
+    \item[(iii)]
+    \begin{itemize}
+        \item \textbf{Exhaustive search:} With vocabulary size $V$ and sequence length $T$ before EOS, there are $\mathbf{V^T}$ possible output sequences to consider.
+        \item \textbf{Beam search:} At Step 1, we expand $1$ initial state by $V$ tokens ($V$ extensions). At each subsequent step $t = 2, \dots, T$, we retain at most $B$ candidates and expand each by all $V$ possible tokens ($B \cdot V$ extensions per step). Thus, beam search considers at most:
+        \[
+            \mathbf{V + (T - 1)BV} \quad (\text{or } \mathbf{T \cdot B \cdot V} \text{ as an upper bound})
+        \]
+        candidate extensions throughout the decoding process.
+        \item \textbf{Trade-off:} A smaller beam width $B$ lowers computational and memory costs by retaining and expanding fewer candidates, but increases the risk of pruning the optimal sequence early. A larger $B$ improves the chance of finding a higher-probability sequence (approaching exhaustive search as $B$ grows), at the cost of increased computation.
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{(c)}
+
+\begin{enumerate}
+    \item[(i)] Every token probability satisfies $0 \le P(y_t \mid y_1, \dots, y_{t-1}, x) \le 1$. Because the logarithm of any value in $(0, 1]$ is non-positive ($\log p \le 0$), each additional token adds a term that is less than or equal to $0$ to the sum $S(y)$. Therefore, the accumulated log-probability can only stay the same (if $p = 1$) or decrease (if $p < 1$) as more tokens are generated. This introduces a preference for shorter sequences because they accumulate fewer negative terms.
+
+    \item[(ii)] Using $\log_{10}$ (note that the ranking is identical for any logarithm base $> 1$, including natural log):
+    \begin{align*}
+        S(y^{(1)}) &= \log_{10}(0.40) \approx -0.3979, & S_{\text{norm}}(y^{(1)}) &= \frac{1}{2}\log_{10}(0.40) \approx -0.1989, \\
+        S(y^{(2)}) &= \log_{10}(0.30) \approx -0.5229, & S_{\text{norm}}(y^{(2)}) &= \frac{1}{4}\log_{10}(0.30) \approx -0.1307.
+    \end{align*}
+    \begin{itemize}
+        \item According to \textbf{$S(y)$}, \textbf{$y^{(1)}$} is preferred ($-0.3979 > -0.5229$).
+        \item According to \textbf{$S_{\text{norm}}(y)$}, \textbf{$y^{(2)}$} is preferred ($-0.1307 > -0.1989$).
+    \end{itemize}
+
+    \item[(iii)] \textbf{No.} As demonstrated in part (ii), $y^{(2)}$ achieves a higher normalized score ($-0.1307 > -0.1989$) even though $y^{(1)}$ has a higher joint probability according to the model ($0.40 > 0.30$).
+    \begin{itemize}
+        \item \textbf{Objective of $S(y)$:} Maximizes the total joint probability $P(y \mid x)$ of the entire sequence given $x$ (since $\log$ is strictly increasing).
+        \item \textbf{Objective of $S_{\text{norm}}(y)$:} Maximizes the \textit{average log-probability per token} (equivalently, the geometric mean of the token probabilities, $P(y \mid x)^{1/T}$).
+    \end{itemize}
+    Thus, $S_{\text{norm}}(y)$ \textit{can} favor a longer sequence with a lower overall probability whenever its average per-token log-probability is higher.
+\end{enumerate}
+
+\section*{Question 4}
+
+Recall the scalar LSTM update equations:
+\[
+    c_t = f_t \cdot c_{t-1} + i_t \cdot \tilde{c}_t, \qquad h_t = o_t \cdot \tanh(c_t).
+\]
+
+\subsection*{(a)}
+
+Given initial cell state $c_0 = 2$:
+\begin{enumerate}
+    \item[(i)]
+    \begin{itemize}
+        \item \textbf{Time step $t = 1$} ($f_1 = 0.5, i_1 = 0.5, o_1 = 0.5, \tilde{c}_1 = -0.5$):
+        \begin{align*}
+            c_1 &= 0.5 \cdot 2 + 0.5 \cdot (-0.5) = 1.0 - 0.25 = \mathbf{0.75}, \\
+            h_1 &= 0.5 \cdot \tanh(0.75) \approx 0.5 \cdot 0.6351 \approx \mathbf{0.3176}.
+        \end{align*}
+        \item \textbf{Time step $t = 2$} ($f_2 = 0.8, i_2 = 0.5, o_2 = 0.9, \tilde{c}_2 = 0.5$):
+        \begin{align*}
+            c_2 &= 0.8 \cdot 0.75 + 0.5 \cdot 0.5 = 0.60 + 0.25 = \mathbf{0.85}, \\
+            h_2 &= 0.9 \cdot \tanh(0.85) \approx 0.9 \cdot 0.6911 \approx \mathbf{0.622}.
+        \end{align*}
+    \end{itemize}
+
+    \item[(ii)]
+    \begin{itemize}
+        \item \textbf{At $t = 1$ ($c_1 = 0.75$):}
+        The previous cell state contributes $f_1 \cdot c_0 = 0.5 \cdot 2 = \mathbf{1.0}$, and the candidate cell state contributes $i_1 \cdot \tilde{c}_1 = 0.5 \cdot (-0.5) = \mathbf{-0.25}$. (The gate weights are $0.5$ and $0.5$.)
+        \item \textbf{At $t = 2$ ($c_2 = 0.85$):}
+        The previous cell state contributes $f_2 \cdot c_1 = 0.8 \cdot 0.75 = \mathbf{0.60}$ ($\approx 70.6\%$ of $c_2$), and the candidate cell state contributes $i_2 \cdot \tilde{c}_2 = 0.5 \cdot 0.5 = \mathbf{0.25}$ ($\approx 29.4\%$ of $c_2$). (The gate weights are $0.8$ and $0.5$.)
+    \end{itemize}
+\end{enumerate}
+
+\subsection*{(b)}
+
+\begin{enumerate}
+    \item[(i)] With $i_t = 0$ and $f_t = f$ for all $t \in \{1, \dots, T\}$, the update simplifies to $c_t = f \cdot c_{t-1}$:
+    \begin{align*}
+        c_1 &= f \cdot c_0, \\
+        c_2 &= f \cdot c_1 = f^2 \cdot c_0, \\
+        &\;\;\vdots \\
+        c_T &= \mathbf{f^T \cdot c_0}.
+    \end{align*}
+
+    \item[(ii)]
+    \begin{itemize}
+        \item For $f = 0.9$: $f^{20} = (0.9)^{20} \approx 0.1216 \implies \mathbf{12.16\%}$ of the initial cell state is retained.
+        \item For $f = 0.99$: $f^{20} = (0.99)^{20} \approx 0.8179 \implies \mathbf{81.79\%}$ of the initial cell state is retained.
+    \end{itemize}
+
+    \item[(iii)] Since $c_T = f^T \cdot c_0$, the forget gate acts as an exponential decay factor over time. Even a small difference in $f$ has a dramatic effect over many steps: after $T = 20$ steps, $f = 0.9$ retains only $12.16\%$ of the original information, whereas $f = 0.99$ retains $81.79\%$. By learning to keep $f_t$ close to $1$ for important historical information, an LSTM allows that information to pass through long sequences with minimal decay.
+\end{enumerate}
+
+\subsection*{(c)}
+
+\begin{enumerate}
+    \item[(i)] From $h_t = o_t \cdot \tanh(c_t)$, the LSTM can set the \textbf{output gate $o_t$ close to $0$}. This prevents the stored information in $c_t$ from significantly affecting the current hidden state $h_t$ (and the current prediction). Simultaneously, the LSTM keeps the \textbf{forget gate $f_t$ close to $1$} (and $i_t$ close to $0$ so it is not overwritten), safely preserving the information inside $c_t$ for future time steps.
+
+    \item[(ii)] Having separate states decouples \textbf{long-term memory} ($c_t$) from \textbf{short-term / working memory} ($h_t$). This allows the network to carry important context across many time steps inside the cell state without cluttering or distorting the current prediction, while the hidden state exposes only the filtered subset of information that is relevant right now.
+\end{enumerate}
+
+\end{document}
