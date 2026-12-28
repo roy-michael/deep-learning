@@ -414,8 +414,8 @@ def train_encoder(method, head_factory, step_fn, initial_encoder, base_x, base_y
 # ---------------------------------------------------------------------------
 # #### Supervised Representation Learning
 #
-# The supervised model associates an image representation $h=f_\theta(x)$ with scores for the $C=60$ base classes through
-# a linear classification head:
+# The supervised model associates an image representation $h=f_\theta(x)$ with scores
+# for the $C=60$ base classes through a linear classification head:
 #
 # $$a=Wh+b,\qquad W\in\mathbb{R}^{C\times d},\quad b\in\mathbb{R}^C.$$
 #
@@ -436,12 +436,22 @@ def train_encoder(method, head_factory, step_fn, initial_encoder, base_x, base_y
 # >>> CELL: hw4-18 (Supervised head & step)
 # TODO: Implement supervised classification head and optimization step
 def make_supervised_head():
-    # Return a classification head: (B, EMBED_DIM) -> (B, 60).
-        raise NotImplementedError("Implement make_supervised_head")
+    return nn.Linear(EMBED_DIM, 60)
 
 
 def supervised_step(encoder, head, optimizer, view1, view2, labels):
     # view1/view2: (B, 3, 32, 32); labels: (B,)
+    # Concatenate the views in the order $[X^{(1)};X^{(2)}]$ and align the labels accordingly.
+    views = torch.cat((view1, view2), dim=0).to(device).float()
+
+    loss = F.cross_entropy(head(views), labels)
+
+    encoder()
+
+    # Compute the loss using raw logits and `F.cross_entropy`, update the encoder and
+    # head jointly, and clip their joint gradient norm to 5.0.
+    # Return the scalar loss and the number of correctly classified views.
+
     # Return (loss_value: float, n_correct: int) across both views.
     raise NotImplementedError("Implement supervised_step")
 
