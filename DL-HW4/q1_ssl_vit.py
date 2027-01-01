@@ -436,6 +436,8 @@ def train_encoder(method, head_factory, step_fn, initial_encoder, base_x, base_y
 # >>> CELL: hw4-18 (Supervised head & step)
 # TODO: Implement supervised classification head and optimization step
 def make_supervised_head():
+
+    # Return a classification head: (B, EMBED_DIM) -> (B, 60).
     return nn.Linear(EMBED_DIM, 60)
 
 
@@ -443,17 +445,34 @@ def supervised_step(encoder, head, optimizer, view1, view2, labels):
     # view1/view2: (B, 3, 32, 32); labels: (B,)
     # Concatenate the views in the order $[X^{(1)};X^{(2)}]$ and align the labels accordingly.
     views = torch.cat((view1, view2), dim=0).to(device).float()
+    labels = torch.cat((labels, labels), dim=0).to(device)
 
-    loss = F.cross_entropy(head(views), labels)
+    encoder.train()
+    head.train()
 
-    encoder()
+    embds = encoder(views)
+    logits = head(embds)
 
-    # Compute the loss using raw logits and `F.cross_entropy`, update the encoder and
-    # head jointly, and clip their joint gradient norm to 5.0.
+    # Compute the loss using raw logits and `F.cross_entropy`,
+    loss = F.cross_entropy(logits, labels)
+    preds = torch.argmax(logits, dim=1)
+
+    n_correct = sum(labels == preds)
+
+    # update the encoder and head jointly,
+    optimizer.zero_grad()
+
+    loss.backward()
+
+    # and clip their joint gradient norm to 5.0.
+    nn.utils.clip_grad_norm_(head.parameters(), 5)
+    nn.utils.clip_grad_norm_(encoder.parameters(), 5)
+
+    optimizer.step()
+
     # Return the scalar loss and the number of correctly classified views.
-
     # Return (loss_value: float, n_correct: int) across both views.
-    raise NotImplementedError("Implement supervised_step")
+    return loss.item(), n_correct
 
 
 # <<< CELL: hw4-18
@@ -477,8 +496,21 @@ def supervised_step(encoder, head, optimizer, view1, view2, labels):
 # TODO: Implement the projection head
 def make_projection_head():
     # Return an nn.Module mapping encoder features to projected embeddings.
-    raise NotImplementedError("Implement make_projection_head")
+    return ProjectionHead(128,64)
 
+class ProjectionHead(nn.Module):
+    def __init__(self, hidden_dim, out_dim, in_dim=EMBED_DIM):
+        super(ProjectionHead, self).__init__()
+
+        self.layers = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim),
+            nn.BatchNorm1d(hidden_dim),
+            nn.GELU(),
+            nn.Linear(hidden_dim, out_dim),
+        )
+
+    def forward(self, x):
+        return self.layers(x)
 
 # <<< CELL: hw4-21
 
@@ -513,25 +545,59 @@ def make_projection_head():
 # >>> CELL: hw4-23 (NT-Xent loss)
 # TODO: Implement NT-Xent contrastive loss
 def nt_xent(z1, z2, temperature=TEMPERATURE):
-    # z1, z2: (B, D) projected embeddings for the two views.
-    # Return a scalar, differentiable loss tensor.
-    raise NotImplementedError("Implement nt_xent")
 
+    B, D = z1.shape
+
+    # z1, z2: (B, D) projected embeddings for the two views.
+    z = torch.cat([z1, z2], dim=0).to(device).float()   # (2B, D)
+    z = F.normalize(z, dim=1)  # each row now has ||z_i||_2 == 1
+
+    sim = z @ z.T  # shape: (2B, 2B), where sim[i, j] = s_ij since each row is already unit-norm
+    logits = sim / temperature
+
+    # mask out diagonal
+    logits = logits.masked_fill(torch.eye(2 * B, device=z.device, dtype=torch.bool), float("-inf"))
+
+    #Set the target positive index for each row pair with corresponding rows.
+    targets = (torch.arange(2 * B, device=z.device) + B) % (2 * B)
+
+    # Return a scalar, differentiable loss tensor.
+    return F.cross_entropy(logits, targets)
 
 # <<< CELL: hw4-23
 
 
 # ##### Training
 #
-# Given the two batches of augmented images, compute their projected embeddings in the prescribed order and minimize $\mathcal{L}_{\mathrm{SSL}}$ with respect to both $\theta$ and $\phi$. Implement a single self-supervised optimization step, clip the joint gradient norm to 5.0 and return the scalar loss. No class labels are passed to this function.
+# Given the two batches of augmented images, compute their projected embeddings in the prescribed order and
+# minimize $\mathcal{L}_{\mathrm{SSL}}$ with respect to both $\theta$ and $\phi$.
+# Implement a single self-supervised optimization step, clip the joint gradient norm to 5.0 and return the scalar loss.
+# No class labels are passed to this function.
 #
 # Run the training cell to obtain the self-supervised encoder. All three encoders are then frozen for downstream evaluation.
 # >>> CELL: hw4-26 (Self-supervised step)
 # TODO: Implement the self-supervised optimization step
 def self_supervised_step(encoder, head, optimizer, view1, view2):
     # view1/view2: (B, 3, 32, 32)
+
+    encoder.train()
+    head.train()
+
+    z1 = head(encoder(view1))
+    z2 = head(encoder(view2))
+
+    loss = nt_xent(z1, z2)
+
+    optimizer.zero_grad()
+    loss.backward()
+
+    nn.utils.clip_grad_norm_(head.parameters(), 5)
+    nn.utils.clip_grad_norm_(encoder.parameters(), 5)
+
+    optimizer.step()
+
     # Return loss_value: float.
-    raise NotImplementedError("Implement self_supervised_step")
+    return loss.item()
 
 
 # <<< CELL: hw4-26
@@ -626,6 +692,7 @@ def make_episodes(
 def compute_prototypes(support_features):
     # support_features: (N, K, D)
     # Return normalized class prototypes of shape (N, D).
+
     raise NotImplementedError("Implement compute_prototypes")
 
 
